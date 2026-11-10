@@ -58,7 +58,11 @@
     if (/^(Solo se admiten|Los GIF|Esa imagen|Las fotos HEIC)/.test(msg)) return msg;
     if (/password/i.test(msg)) return 'Esa contraseña no es válida. Prueba con otra más larga y difícil de adivinar.';
     if (/email address|invalid format/i.test(msg)) return 'Ese correo no parece válido.';
-    return 'Algo ha fallado. Inténtalo de nuevo.';
+    if (/permission denied/i.test(msg)) return `El servidor no ha dado permiso para esto (${msg.slice(0, 100)}). Revisa que todos los SQL estén ejecutados.`;
+    if (/does not exist|could not find the function/i.test(msg)) return `Falta algo en la base de datos (${msg.slice(0, 100)}). Ejecuta el último SQL.`;
+    // Con el detalle, cualquier fallo nuevo se puede diagnosticar sin tener acceso a tu sesión.
+    console.error('[Foropayos] Error sin traducir:', e);
+    return msg ? `Algo ha fallado (${msg.slice(0, 120)}). Inténtalo de nuevo.` : 'Algo ha fallado. Inténtalo de nuevo.';
   }
 
   const state = {

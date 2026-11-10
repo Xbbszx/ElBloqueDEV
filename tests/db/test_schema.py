@@ -271,6 +271,7 @@ sql4, n_idx = re.subn(r"create index threads_search_idx on public\.threads\s+usi
 assert n_idx == 1
 db.execute(sql4)
 db.execute("update public.profiles set created_at = now() - interval '40 days' where username in ('alice','jefa','modera')")
+db.execute((SUPA / "007_fotos.sql").read_text(encoding="utf-8"))
 db.execute("delete from public.threads where author_id in (%s,%s)", (admin_id, mod_id))
 ok("bucket sin SVG", "image/svg+xml" not in db.execute("select allowed_mime_types from storage.buckets where id='media'").fetchone()[0])
 ok("índice trigram", db.execute("select count(*) from pg_indexes where indexname='threads_search_idx'").fetchone()[0] == 1)
@@ -285,8 +286,9 @@ ok("no sube a carpeta ajena", A.err("insert into storage.objects (bucket_id,name
 ok("anon no sube", anon.err("insert into storage.objects (bucket_id,name) values ('media','a/b.png')") is not None)
 ok("foto propia", A.err("select public.set_my_avatar(%s)", (pa,)) is None)
 ok("foto ajena rechazada", J.err("select public.set_my_avatar(%s)", (pa,)) == "INVALID_IMAGE")
-ok("foto inexistente", A.err("select public.set_my_avatar(%s)", (f"{alice}/{uuid.uuid4()}.png",)) == "INVALID_IMAGE")
+ok("foto de su carpeta sin comprobar Storage", A.err("select public.set_my_avatar(%s)", (f"{alice}/{uuid.uuid4()}.png",)) is None)
 ok("ruta maliciosa", A.err("select public.set_my_avatar(%s)", (f"{alice}/../x.png",)) == "INVALID_IMAGE")
+A.q("select public.set_my_avatar(%s)", (pa,))
 ok("avatar en perfil", anon.q("select public.get_profile('alice')")[0][0]["avatar_path"] == pa)
 A.q("select public.set_my_avatar(null)")
 ti = J.q("select public.create_thread('barra','Hilo con encuesta','cuerpo uno',null,%s)", (["  Si ", "No"],))[0][0]
