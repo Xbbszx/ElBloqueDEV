@@ -47,6 +47,9 @@ window.FP = (() => {
   // Las fotos se reducen antes de subir, así que se aceptan originales grandes del móvil.
   // Los GIF no se tocan para no perder la animación.
   const imageError = (file) => {
+    if (/heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
+      return 'Las fotos HEIC del iPhone no se pueden subir. Ponla en JPG (Ajustes > Cámara > Formatos > «Más compatible») o súbela como captura.';
+    }
     if (!IMAGE_TYPES.includes(file.type)) return 'Solo se admiten imágenes JPG, PNG, WebP o GIF.';
     if (file.type === 'image/gif' && file.size > MAX_BYTES) return 'Los GIF no pueden pasar de 2 MB.';
     if (file.size > 25 * 1048576) return 'Esa imagen es demasiado grande.';
@@ -101,7 +104,28 @@ window.FP = (() => {
     throw new Error('exceeded');
   }
 
-  const upload = async (file) => API.upload(await prepareImage(file));
+  // Traduce el motivo real del fallo; si es desconocido, lo enseña tal cual para poder diagnosticarlo.
+  function uploadErrorText(e) {
+    const m = (e && e.message) || String(e);
+    if (/^(Solo se admiten|Los GIF|Esa imagen|Las fotos HEIC)/.test(m)) return m;
+    if (m === 'INVALID_IMAGE') return 'No se ha podido leer esa imagen. Prueba con otra en JPG o PNG.';
+    if (m === 'AUTH_REQUIRED' || /jwt|token|not authenticated/i.test(m)) return 'Tu sesión ha caducado. Sal y vuelve a entrar.';
+    if (/bucket/i.test(m)) return 'Falta el almacenamiento de imágenes en Supabase: revisa que 004_mejoras.sql se ejecutó entero.';
+    if (/row-level security|violates|unauthorized/i.test(m)) return 'El servidor ha rechazado la imagen: has subido muchas en la última hora o tu cuenta no puede subir.';
+    if (/exceeded|too large|payload|size/i.test(m)) return 'La imagen sigue pesando demasiado incluso reducida.';
+    if (/mime|content.type/i.test(m)) return 'Ese formato de imagen no está permitido.';
+    if (/failed to fetch|network|load failed/i.test(m)) return 'No hay conexión con el servidor de imágenes.';
+    return `No se ha podido subir la imagen (${m.slice(0, 120)}).`;
+  }
+
+  async function upload(file) {
+    try {
+      return await API.upload(await prepareImage(file));
+    } catch (e) {
+      console.error('[Foropayos] Error al subir imagen:', e);
+      throw new Error(`UPLOAD: ${uploadErrorText(e)}`);
+    }
+  }
 
   const storeGet = (key, fallback) => {
     try {

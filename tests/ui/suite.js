@@ -556,6 +556,14 @@
       T('gif grande rechazado', await FP.prepareImage(gif).then(() => false, (e) => e.message.includes('GIF')));
       const txt = new File(['x'], 'a.txt', { type: 'text/plain' });
       T('texto rechazado', await FP.prepareImage(txt).then(() => false, (e) => e.message.includes('Solo se admiten')));
+      const heic = new File([new Uint8Array(9)], 'IMG_0001.HEIC', { type: '' });
+      T('HEIC explicado', (FP.imageError(heic) || '').includes('HEIC'));
+      const realUp = API.upload;
+      API.upload = async () => { throw new Error('new row violates row-level security policy'); };
+      T('motivo legible', await FP.upload(small).then(() => false, (e) => e.message === 'UPLOAD: El servidor ha rechazado la imagen: has subido muchas en la última hora o tu cuenta no puede subir.'));
+      API.upload = async () => { throw new Error('Algo raro 123'); };
+      T('motivo desconocido visible', await FP.upload(small).then(() => false, (e) => e.message.includes('Algo raro 123')));
+      API.upload = realUp;
       const bad = new File([new Uint8Array(2e6)], 'rota.jpg', { type: 'image/jpeg' });
       T('imagen rota', await FP.prepareImage(bad).then(() => false, (e) => e.message === 'INVALID_IMAGE'));
       let sent = null; const real = API.upload; API.upload = async (f) => { sent = f; return 'u/x.webp'; };

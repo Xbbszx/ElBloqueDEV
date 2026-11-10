@@ -54,7 +54,8 @@
     if (/captcha/i.test(msg)) return 'Completa la verificación e inténtalo de nuevo.';
     if (/row-level security|violates/i.test(msg)) return 'Has subido demasiadas imágenes. Espera un rato.';
     if (/exceeded|too large|mime/i.test(msg)) return 'Esa imagen no es válida o pasa de 2 MB.';
-    if (/^(Solo se admiten|Los GIF|Esa imagen)/.test(msg)) return msg;
+    if (msg.startsWith('UPLOAD: ')) return msg.slice(8);
+    if (/^(Solo se admiten|Los GIF|Esa imagen|Las fotos HEIC)/.test(msg)) return msg;
     if (/password/i.test(msg)) return 'Esa contraseña no es válida. Prueba con otra más larga y difícil de adivinar.';
     if (/email address|invalid format/i.test(msg)) return 'Ese correo no parece válido.';
     return 'Algo ha fallado. Inténtalo de nuevo.';

@@ -292,7 +292,7 @@
     if (problem) { toast(problem); e.target.value = ''; return; }
     const isCover = e.target.id === 'coverInput';
     let path;
-    try { path = await FP.upload(file); } catch (x) { toast(`No se ha podido subir la ${isCover ? 'portada' : 'foto'}.`); return; }
+    try { path = await FP.upload(file); } catch (x) { toast(x.message.replace(/^UPLOAD: /, '')); e.target.value = ''; return; }
     if (isCover) saveCover(path); else savePhoto(path);
   });
 

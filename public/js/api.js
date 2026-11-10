@@ -25,6 +25,10 @@ window.API = (() => {
 
   const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 
+  // crypto.randomUUID solo existe en HTTPS o localhost; en una IP local por http no está.
+  const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
+    : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+
   async function purgeMyMedia() {
     const uid = await currentUserId();
     const { data } = await client.storage.from('media').list(uid, { limit: 1000 });
@@ -67,7 +71,7 @@ window.API = (() => {
     }),
     mediaUrl: (path) => `${cfg.supabaseUrl}/storage/v1/object/public/media/${path.split('/').map(encodeURIComponent).join('/')}`,
     async upload(file) {
-      const path = `${await currentUserId()}/${crypto.randomUUID()}.${EXT[file.type]}`;
+      const path = `${await currentUserId()}/${uuid()}.${EXT[file.type]}`;
       const { error } = await client.storage.from('media').upload(path, file, { contentType: file.type });
       if (error) throw new Error(error.message);
       return path;
