@@ -5,7 +5,7 @@ const anon = () => { delete sessionStorage.mockAna; };
 const ana = () => { sessionStorage.mockAna = '1'; };
 
 const STEPS = [
-  { name: 'main', url: 'index.html', setup: () => { anon(); localStorage.clear(); } },
+  { name: 'main', url: 'index.html', setup: () => { sessionStorage.clear(); localStorage.clear(); } },
   { name: 'noBell', url: 'index.html' },
   { name: 'fonts', url: 'index.html' },
   { name: 'seo', url: 'index.html' },
@@ -24,7 +24,13 @@ const STEPS = [
   { name: 'seen', url: 'index.html', setup: () => localStorage.setItem('foropayos.seen', JSON.stringify({ [T5]: -2 })) },
   { name: 'photo', url: 'perfil.html?u=Ana' },
   { name: 'profileMine', url: 'perfil.html' },
-  { name: 'mobile', url: 'index.html', width: 360, setup: anon },
+  { name: 'social', url: 'index.html', setup: () => { ana(); localStorage.clear(); sessionStorage.removeItem('mock.follows'); sessionStorage.removeItem('mock.saved'); } },
+  { name: 'saved', url: 'index.html?vista=guardados' },
+  { name: 'publicar', url: 'index.html?publicar=1' },
+  { name: 'profileFollow', url: 'perfil.html?u=Pepe', setup: () => sessionStorage.removeItem('mock.follows') },
+  { name: 'mobile', url: 'index.html', width: 360 },
+  { name: 'savedAnon', url: 'index.html?vista=guardados', setup: anon },
+  { name: 'mobile', url: 'index.html', width: 360 },
   { name: 'mobile', url: 'tendencias.html', width: 360 },
   { name: 'mobile', url: `perfil.html?u=Pepe`, width: 360 },
   { name: 'mobile', url: `index.html?hilo=${T5}`, width: 360, setup: ana },
@@ -61,7 +67,7 @@ document.getElementById('run').addEventListener('click', async (e) => {
     li.textContent = `${step.name} (${step.url}${step.width ? `, ${step.width}px` : ''}): ${r.ok} bien${r.fail.length ? ` — FALLOS: ${r.fail.join(' | ')}` : ''}`;
     list.append(li);
   }
-  anon();
+  sessionStorage.clear();
   localStorage.clear();
   document.getElementById('summary').textContent = `${ok} comprobaciones correctas, ${ko} fallos`;
   document.title = ko ? `✗ ${ko} fallos` : `✓ ${ok} correctas`;

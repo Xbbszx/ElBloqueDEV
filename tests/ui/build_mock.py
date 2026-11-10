@@ -6,7 +6,7 @@ Uso:
   python -m http.server 5174 --bind 127.0.0.1 --directory tests/ui/.site
   Abrir http://localhost:5174/runner.html y pulsar «Ejecutar todo».
 """
-import pathlib, re, shutil
+import pathlib, re, shutil, time
 
 UI = pathlib.Path(__file__).resolve().parent
 ROOT = UI.parents[1]
@@ -32,4 +32,10 @@ for page in ("index.html", "tendencias.html", "perfil.html"):
     t = t.replace('<meta charset="utf-8">', f'<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{csp}">', 1)
     t = t.replace("</body>", '<script src="js/suite.js"></script></body>', 1)
     f.write_text(t, encoding="utf-8")
+# Versión en cada recurso propio para que el navegador no use copias antiguas en caché.
+version = str(int(time.time()))
+for page in SITE.glob("*.html"):
+    t = page.read_text(encoding="utf-8")
+    t = re.sub(r'((?:src|href)="(?:js/)?[\w-]+\.(?:js|css))"', rf'\1?v={version}"', t)
+    page.write_text(t, encoding="utf-8")
 print(f"Listo: {SITE}")

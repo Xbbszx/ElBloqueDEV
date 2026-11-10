@@ -16,7 +16,7 @@
   const $$ = (s) => [...document.querySelectorAll(s)];
   const state = {
     username: new URLSearchParams(location.search).get('u'),
-    profile: null, kind: 'threads', posts: [], hasMore: false, requestId: 0,
+    profile: null, signed: false, kind: 'threads', posts: [], hasMore: false, requestId: 0,
   };
 
   let toastTimer;
@@ -56,6 +56,7 @@
           ${p.badges?.length ? `<p class="badges">${p.badges.map((b) => `<span class="badge">${esc(BADGES[b] || b)}</span>`).join('')}</p>` : ''}
         </div>
       </div>
+      ${p.is_me ? '' : `<button class="btn ${p.is_following ? 'btn-ghost' : 'btn-primary'} follow-btn" type="button" data-follow-profile aria-pressed="${!!p.is_following}">${p.is_following ? 'Siguiendo' : 'Seguir'}</button>`}
       ${p.is_me ? `<div class="photo-tools">
         <label class="link-btn photo-label">Cambiar foto<input class="sr" id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
         ${p.avatar_path ? '<button class="link-btn" type="button" data-photo-remove>Quitar foto</button>' : ''}
@@ -65,6 +66,8 @@
         <div><dt>Hilos</dt><dd>${fmt(p.threads)}</dd></div>
         <div><dt>Respuestas</dt><dd>${fmt(p.replies)}</dd></div>
         <div><dt>Puntos</dt><dd>${fmt(p.points)}</dd></div>
+        <div><dt>Seguidores</dt><dd data-stat="followers">${fmt(p.followers || 0)}</dd></div>
+        <div><dt>Siguiendo</dt><dd data-stat="following">${fmt(p.following || 0)}</dd></div>
       </dl>`;
     if (editing) $('#bioInput').focus();
   }
@@ -76,7 +79,7 @@
     return `<article class="post post-plain" style="--c:var(${color});animation-delay:${Math.min(i, 8) * 30}ms">
       <div>
         <div class="post-meta"><span class="tag">${esc(name)}</span><span>${ago(p.created_at)}</span></div>
-        <a class="post-title" href="${url}">${isReply ? `En «${esc(p.title)}»` : esc(p.title)}</a>
+        ${isReply || p.title ? `<a class="post-title" href="${url}">${isReply ? `En «${esc(p.title || 'una publicación')}»` : esc(p.title)}</a>` : ''}
         <p class="post-text">${linkText(esc(p.body))}</p>
         ${isReply ? '' : `<p class="post-stats">${plural(p.score, 'punto', 'puntos')} · ${plural(p.reply_count, 'respuesta', 'respuestas')}</p>`}
       </div>
@@ -140,7 +143,25 @@
     else if (t.closest('[data-bio-edit]')) renderCard(true);
     else if (t.closest('[data-bio-cancel]')) renderCard();
     else if (t.closest('[data-photo-remove]')) savePhoto(null);
+    else if (t.closest('[data-follow-profile]')) toggleFollow(t.closest('[data-follow-profile]'));
   });
+
+  async function toggleFollow(btn) {
+    if (!state.signed) { location.href = 'index.html?entrar=1'; return; }
+    const p = state.profile;
+    const next = !p.is_following;
+    btn.disabled = true;
+    try {
+      await API.follow(p.username, next);
+      p.is_following = next;
+      p.followers = Math.max(0, (p.followers || 0) + (next ? 1 : -1));
+      renderCard();
+      toast(next ? `Ahora sigues a ${p.username}.` : `Has dejado de seguir a ${p.username}.`);
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message === 'BANNED' ? 'Tu cuenta está suspendida.' : 'No se ha podido completar.');
+    }
+  }
 
   async function savePhoto(path) {
     try {
@@ -198,6 +219,7 @@
     let lastUser;
     API.onAuth((event, session) => {
       const uid = session?.user?.id || null;
+      state.signed = !!uid;
       if (uid !== lastUser) { lastUser = uid; loadProfile(); }
     });
   }

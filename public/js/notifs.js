@@ -9,11 +9,12 @@
     quote: 'ha citado tu mensaje en',
     mention: 'te ha mencionado en',
     vote: 'ha votado a favor de tu hilo',
+    follow: 'ha empezado a seguirte',
   };
 
   let bell = null, panel = null, timer = null;
 
-  const targetUrl = (n) => `index.html?hilo=${encodeURIComponent(n.thread_id)}${n.reply_id ? `#r-${encodeURIComponent(n.reply_id)}` : ''}`;
+  const targetUrl = (n) => n.kind === 'follow' ? `perfil.html?u=${encodeURIComponent(n.actor)}` : `index.html?hilo=${encodeURIComponent(n.thread_id)}${n.reply_id ? `#r-${encodeURIComponent(n.reply_id)}` : ''}`;
 
   function setBadge(count) {
     if (!bell) return;
@@ -45,8 +46,8 @@
         <a class="notif${n.is_read ? '' : ' unread'}" href="${targetUrl(n)}" data-notif="${esc(n.id)}">
           ${avatar(n.actor)}
           <span class="notif-body">
-            <span><b>${esc(n.actor)}</b> ${VERBS[n.kind] || ''} <b>${esc(n.thread_title)}</b></span>
-            ${n.kind === 'vote' ? '' : `<small class="notif-excerpt">${esc(plain(n.excerpt))}</small>`}
+            <span><b>${esc(n.actor)}</b> ${VERBS[n.kind] || ''}${n.thread_title ? ` <b>${esc(plain(n.thread_title))}</b>` : ''}</span>
+            ${n.kind === 'vote' || n.kind === 'follow' ? '' : `<small class="notif-excerpt">${esc(plain(n.excerpt))}</small>`}
             <small>${ago(n.created_at)}</small>
           </span>
         </a>`).join('') : '<p class="no-replies">Todo tranquilo. Cuando te respondan, aparecerá aquí.</p>';

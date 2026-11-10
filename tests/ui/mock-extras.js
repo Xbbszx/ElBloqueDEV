@@ -31,5 +31,29 @@
   API.upload = async () => 'u/foto.png';
   API.mediaUrl = () => 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
   API.setAvatar = async (p) => { window.__avatar = p; };
-  API.profile = async (u) => { const p = await orig.pr(u); if (p) { p.badges = ['fundador', 'dueno']; if (window.__avatar) p.avatar_path = window.__avatar; } return p; };
+  // Seguir y guardar persisten en sessionStorage para sobrevivir a recargas del ejecutor.
+  const ss = (k, d) => JSON.parse(sessionStorage.getItem(`mock.${k}`) || JSON.stringify(d));
+  const sset = (k, v) => sessionStorage.setItem(`mock.${k}`, JSON.stringify(v));
+  API.profile = async (u) => {
+    const p = await orig.pr(u);
+    if (p) {
+      p.badges = ['fundador', 'dueno'];
+      if (window.__avatar) p.avatar_path = window.__avatar;
+      const following = ss('follows', []).includes(p.username);
+      p.followers = following ? 1 : 0; p.following = 0; p.is_following = following;
+    }
+    return p;
+  };
+  API.bookmark = async (id) => { const s = new Set(ss('saved', [])); const on = !s.has(id); if (on) s.add(id); else s.delete(id); sset('saved', [...s]); return on; };
+  API.myBookmarks = async () => ss('saved', []);
+  API.follow = async (u, on) => { const s = new Set(ss('follows', [])); if (on) s.add(u); else s.delete(u); sset('follows', [...s]); return on; };
+  API.whoToFollow = async () => [{ username: 'Pepe', avatar_path: null, bio: 'Bio de <b>Pepe</b>' }, { username: 'Luz', avatar_path: null, bio: null }]
+    .filter((u) => !ss('follows', []).includes(u.username));
+  API.feed = async (feed, limit, offset) => {
+    window.__feedCalls = (window.__feedCalls || 0) + 1;
+    const all = await API.listThreads({ limit: 100, offset: 0 });
+    const rows = feed === 'following' ? all.filter((t) => ss('follows', []).includes(t.author))
+      : feed === 'saved' ? ss('saved', []).map((id) => all.find((t) => t.id === id)).filter(Boolean) : [];
+    return rows.slice(offset, offset + limit);
+  };
 })();

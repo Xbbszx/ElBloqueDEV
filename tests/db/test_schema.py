@@ -360,6 +360,47 @@ sm = anon.q("select id from public.sitemap_threads()")
 ok("sitemap", ti in [x[0] for x in sm])
 ok("tendencias con columnas", anon.err("select edited_at, image_path, author_avatar from public.trending_threads()") is None)
 
+# Social
+db.execute((SUPA / "005_social.sql").read_text(encoding="utf-8"))
+for t_ in ("follows", "bookmarks"):
+    ok("tabla cerrada " + t_, "permission denied" in (A.err(f"select * from public.{t_}") or ""))
+q1 = J.q("select public.create_thread('barra','',%s)", ("Post rapido sin titulo",))[0][0]
+ok("publica sin título", anon.q("select title from public.list_threads(p_thread=>%s)", (q1,))[0][0] == "")
+ok("título de 1-4 rechazado", J.err("select public.create_thread('barra','abc','cuerpo distinto')") is not None)
+ok("título null vale", J.err("select public.create_thread('barra',null,'otro cuerpo distinto')") is None)
+ok("edita quitando título", J.err("select public.edit_post('thread',%s,'','nuevo texto')", (ti,)) is None)
+qp = J.q("select public.create_thread('barra','','Pregunta en el cuerpo',null,%s)", (["Si", "No"],))[0][0]
+ok("encuesta sin título usa el cuerpo", anon.q("select public.get_thread_extras(%s)", (qp,))[0][0]["poll"]["question"] == "Pregunta en el cuerpo")
+ok("sigue", A.q("select public.follow_user('JEFA', true)")[0][0] is True)
+A.q("select public.follow_user('jefa', false)")
+A.q("select public.follow_user('jefa', true)")
+fol = [n for n in nots(J) if n[0] == "follow"]
+ok("aviso de seguidor una vez", len(fol) == 1 and fol[0][2] is None and fol[0][1] == "alice", fol)
+ok("aviso de seguidor cuenta", J.q("select public.unread_notifications()")[0][0] == len([n for n in nots(J) if not n[4]]))
+ok("no seguirse", A.err("select public.follow_user('alice', true)") == "INVALID")
+ok("seguir inexistente", A.err("select public.follow_user('nadie_x', true)") == "NOT_FOUND")
+ok("anon no sigue", "permission denied" in (anon.err("select public.follow_user('jefa', true)") or ""))
+p = A.q("select public.get_profile('jefa')")[0][0]
+ok("contadores de seguidores", p["followers"] == 1 and p["following"] == 0 and p["is_following"] is True, p)
+ok("anon no aparece siguiendo", anon.q("select public.get_profile('jefa')")[0][0]["is_following"] is False)
+fe = A.q("select id, author from public.feed_threads('following')")
+ok("feed siguiendo", q1 in [r[0] for r in fe] and all(r[1] == "jefa" for r in fe), fe)
+ok("feed siguiendo ajeno vacío", M.q("select * from public.feed_threads('following')") == [])
+ok("feed desconocido vacío", A.q("select * from public.feed_threads('x')") == [])
+ok("anon sin feed", "permission denied" in (anon.err("select * from public.feed_threads('saved')") or ""))
+ok("guarda", A.q("select public.toggle_bookmark(%s)", (q1,))[0][0] is True)
+ok("lista guardados", A.q("select * from public.my_bookmarks()") == [(q1,)])
+ok("feed guardados", [r[0] for r in A.q("select id from public.feed_threads('saved')")] == [q1])
+ok("guardados privados", J.q("select * from public.my_bookmarks()") == [])
+M.q("select public.moderate('thread',%s,'hide')", (q1,))
+ok("oculto fuera de feeds", A.q("select * from public.feed_threads('saved')") == [] and q1 not in [r[0] for r in A.q("select id from public.feed_threads('following')")])
+ok("quitar guardado de oculto", A.q("select public.toggle_bookmark(%s)", (q1,))[0][0] is False)
+ok("no guarda oculto", A.err("select public.toggle_bookmark(%s)", (q1,)) == "NOT_FOUND")
+M.q("select public.moderate('thread',%s,'unhide')", (q1,))
+w = [r[0] for r in A.q("select username from public.who_to_follow()")]
+ok("sugerencias", "jefa" not in w and "alice" not in w and 0 < len(w) <= 3, w)
+ok("anon sin sugerencias", "permission denied" in (anon.err("select * from public.who_to_follow()") or ""))
+
 # Borrado de cuenta
 A.q("select public.delete_my_post('thread',%s)", (t1,))
 ok("borrar propio limpia texto", db.execute("select title, hidden from public.threads where id=%s", (t1,)).fetchone() == ("[eliminado]", True))

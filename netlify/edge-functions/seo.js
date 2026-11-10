@@ -27,14 +27,14 @@ async function sitemap(origin) {
 }
 
 function withThread(html, origin, t, replies) {
-  const title = `${oneLine(t.title, 110)} · Foropayos`;
+  const title = `${oneLine(t.title || t.body, 110)} · Foropayos`;
   const description = oneLine(t.body, 200);
   const url = `${origin}/?hilo=${t.id}`;
   const image = t.image_path ? `${SUPABASE_URL}/storage/v1/object/public/media/${t.image_path}` : null;
   const meta = `<link rel="canonical" href="${esc(url)}">
   <meta property="og:url" content="${esc(url)}">
   <meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">${image ? `\n  <meta property="og:image" content="${esc(image)}">` : ''}`;
-  const article = `<article class="thread"><div></div><div><h1 class="thread-title">${esc(hideSpoilers(t.title))}</h1><p class="excerpt">${esc(hideSpoilers(t.body))}</p>${
+  const article = `<article class="thread"><div></div><div><h1 class="thread-title">${esc(hideSpoilers(t.title || oneLine(t.body, 110)))}</h1><p class="excerpt">${esc(hideSpoilers(t.body))}</p>${
     replies.map((r) => `<p class="excerpt"><b>${esc(r.author)}:</b> ${esc(hideSpoilers(r.body))}</p>`).join('')}<p><small>${esc(t.author)}</small></p></div></article>`;
   // Reemplazos con función: el texto del usuario puede contener «$&» o «$1».
   const setAttr = (value) => (m, start) => `${start}${value}`;

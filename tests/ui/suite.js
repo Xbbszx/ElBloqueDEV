@@ -72,7 +72,7 @@
       await login(); T('login', !q('#accountBtn').hidden && !auth.open);
       q('[data-open-composer]').click(); await w(20);
       const comp = q('#composer');
-      T('composer foco en título', document.activeElement.name === 'title', document.activeElement.className || document.activeElement.tagName);
+      T('composer foco en mensaje', document.activeElement.name === 'body', document.activeElement.className || document.activeElement.tagName);
       fire(comp, inside); T('composer margen no cierra', comp.open); if (!comp.open) comp.showModal();
       comp.querySelector('.composer-actions [data-close]').click(); T('cancelar', !comp.open);
       q('[data-open-composer]').click(); await w(20);
@@ -189,7 +189,8 @@
       q('#more').click(); await w(); T('más', qa('.post').length === 25 && q('#more').hidden, qa('.post').length);
       const t0 = document.documentElement.dataset.theme; q('#themeToggle').click(); T('tema', document.documentElement.dataset.theme !== t0); q('#themeToggle').click();
       q('.post [data-share]').click(); await w(); T('copiar', /copiado|hilo=/.test(toast()), toast());
-      T('enlaces a portada', q('a.brand').getAttribute('href') === 'index.html' && q('.top-actions a.btn').getAttribute('href') === 'index.html');
+      T('enlaces a portada', q('a.brand').getAttribute('href') === 'index.html' && q('.mainnav [data-nav=inicio]').getAttribute('href') === 'index.html');
+      T('menú marca tendencias', !!q('.mainnav [data-nav=tendencias][aria-current=page]'));
       T('hashtags', q('.post .hashtag')?.getAttribute('href').startsWith('tendencias.html?tag='));
       T('temas', qa('#topics a').length === 5);
       // Votos con sesión
@@ -383,11 +384,95 @@
       T('fuentes locales', document.fonts.check('800 40px "Bricolage Grotesque"') && [...document.fonts].some((f) => f.status === 'loaded'));
       T('sin Google', !qa('link').some((l) => l.href.includes('googleapis')));
     },
+    async social() {
+      await w(450);
+      T('modo con sesión', document.body.classList.contains('signed-in') && getComputedStyle(q('.hero')).display === 'none');
+      T('publicar rápido visible', !q('#quickForm').hidden && q('#quickBody').placeholder.includes('Ana'));
+      T('chips de mesas', qa('#catChips [data-cat]').length === 8 && getComputedStyle(q('#catChips')).display !== 'none');
+      T('menú marca inicio', !!q('.mainnav [data-nav=inicio][aria-current=page]'));
+      q('#quickForm').requestSubmit(); await w(30); T('rápido vacío', q('#quickError').textContent !== '');
+      const qb = q('#quickBody'); qb.value = 'Post rápido sin título #prueba'; qb.dispatchEvent(new Event('input', { bubbles: true }));
+      T('contador', q('#quickCount').textContent === '30/5000', q('#quickCount').textContent);
+      T('borrador rápido', FP.storeGet('draft.quick', '') === 'Post rápido sin título #prueba');
+      q('#quickForm').requestSubmit(); await w(350);
+      const first = () => q('.thread');
+      T('publica sin título', first().classList.contains('no-title') && !first().querySelector('.thread-title') && first().querySelector('.excerpt').textContent.includes('Post rápido'));
+      T('rápido limpio', qb.value === '' && FP.storeGet('draft.quick', 'x') === 'x' && q('#quickCount').textContent === '0/5000');
+      first().querySelector('.excerpt').click(); await w(150);
+      T('abre al tocar', first().classList.contains('open'));
+      first().querySelector('.excerpt').click(); await w(30);
+      T('cierra al tocar', !first().classList.contains('open'));
+      first().querySelector('.t-actions [data-bookmark]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w();
+      T('marcador no abre', !first().classList.contains('open'));
+      first().querySelector('[data-bookmark]').click(); await w();
+      // Título opcional
+      q('[data-open-composer]').click(); await w(30);
+      const c = q('#composerForm').elements;
+      c.title.value = 'abc'; c.body.value = 'cuerpo dialogo'; q('#composerForm').requestSubmit(); await w(30);
+      T('título corto rechazado', q('#composerError').textContent.includes('5'));
+      c.title.value = ''; q('#composerForm').requestSubmit(); await w(350);
+      T('diálogo sin título', !q('#composer').open && first().classList.contains('no-title'));
+      qb.value = 'pasar al diálogo'; q('[data-quick-more]').click(); await w(30);
+      T('más opciones', q('#composer').open && c.body.value === 'pasar al diálogo' && qb.value === '');
+      q('#composer').close(); c.body.value = '';
+      // Guardar
+      const seedSel = '.thread[data-id$="000000000005"]';
+      const bm = () => q(`${seedSel} [data-bookmark]`);
+      bm().click(); await w();
+      T('guarda', bm().getAttribute('aria-pressed') === 'true' && toast().includes('Guardado'), toast());
+      T('guardado en servidor', JSON.parse(sessionStorage.getItem('mock.saved') || '[]').includes('00000000-0000-4000-8000-000000000005'));
+      // Seguir
+      T('a quién seguir', qa('#follow [data-follow]').length === 2 && !q('#follow b'));
+      q('#follow [data-follow="Pepe"]').click(); await w();
+      const fb = q('#follow [data-follow="Pepe"]');
+      T('sigue', fb.getAttribute('aria-pressed') === 'true' && fb.textContent === 'Siguiendo');
+      q('[data-feed=following]').click(); await w(200);
+      T('pestaña siguiendo', q('[data-feed=following]').getAttribute('aria-pressed') === 'true' && q('[data-sort=hot]').getAttribute('aria-pressed') === 'false');
+      T('feed siguiendo', qa('.thread').length > 0 && qa('.thread .thread-meta a.who').every((a) => a.textContent === 'Pepe'));
+      T('sin chips en siguiendo', q('#catChips').hidden);
+      q('#catChips [data-cat=motor]').click(); await w(150);
+      T('mesa vuelve a para ti', q('[data-feed=following]').getAttribute('aria-pressed') === 'false');
+      q('[data-cat-clear]').click(); await w(150);
+      T('chip todas', q('[data-cat-clear]').getAttribute('aria-pressed') === 'true');
+      q('[data-sort=hot]').click(); await w(150);
+    },
+    async saved() {
+      await w(450);
+      T('vista guardados', !q('#savedBar').hidden && q('#feedHead').hidden && qa('.thread').length === 1, qa('.thread').length);
+      T('menú guardados', !!q('.mainnav [data-nav=guardados][aria-current=page]'));
+      T('sin publicar rápido en guardados', q('#quickForm').hidden);
+      T('marcador activo', q('.thread [data-bookmark]').getAttribute('aria-pressed') === 'true');
+      q('.thread [data-bookmark]').click(); await w();
+      T('quita guardado', q('.thread [data-bookmark]').getAttribute('aria-pressed') === 'false');
+    },
+    async savedAnon() {
+      await w(450);
+      T('guardados pide cuenta', q('#feed').textContent.includes('Entra') && !!q('[data-act-global=login]'));
+      q('[data-act-global=login]').click(); T('abre acceso', q('#authDialog').open);
+      T('sin publicar rápido anónimo', q('#quickForm').hidden);
+    },
+    async publicar() {
+      await w(450);
+      T('?publicar abre', q('#composer').open && location.search === '', location.search);
+    },
+    async profileFollow() {
+      await w(450);
+      const b = () => q('[data-follow-profile]');
+      const n = () => q('[data-stat=followers]').textContent;
+      T('botón seguir', b()?.textContent === 'Seguir' && n() === '0');
+      b().click(); await w(150);
+      T('sigue desde perfil', b().textContent === 'Siguiendo' && n() === '1' && toast().includes('Ahora sigues'));
+      b().click(); await w(150);
+      T('deja de seguir', b().textContent === 'Seguir' && n() === '0');
+    },
     async mobile() {
       await w(400);
       const vw = innerWidth;
       T('sin scroll lateral', document.documentElement.scrollWidth <= vw, document.documentElement.scrollWidth);
-      const over = qa('header *, main *').filter((e) => !e.closest('.ticker,.mode-tabs,#topics') && e.getBoundingClientRect().right > vw + 1).map((e) => e.className || e.tagName);
+      const over = qa('header *, main *').filter((e) => !e.closest('.ticker,.mode-tabs,#topics,.chips') && e.getBoundingClientRect().right > vw + 1).map((e) => e.className || e.tagName);
+      const bar = q('.bottomnav');
+      T('barra inferior', !!bar && getComputedStyle(bar).display !== 'none' && bar.getBoundingClientRect().bottom <= innerHeight + 1 && !!bar.querySelector('.nav-publish'));
+      T('menú superior oculto', getComputedStyle(q('.mainnav')).display === 'none');
       T('nada se sale', over.length === 0, over.slice(0, 5));
       const ta = q('.top-actions').getBoundingClientRect(), br = q('.brand').getBoundingClientRect();
       T('cabecera en una línea', Math.abs(ta.top + ta.height / 2 - (br.top + br.height / 2)) < 12, { ta: ta.top, br: br.top });

@@ -63,6 +63,7 @@
     me: null, sort: 'hot', cat: null, q: '', single: null,
     threads: [], hasMore: false, loading: true, error: false, stats: null, poll: null,
     open: new Set(), replies: {}, requestId: 0, reportTarget: null,
+    feed: 'all', saved: new Set(),
     extras: {}, pendingImg: {}, replySort: {}, seen: FP.storeGet('seen', {}), editing: null,
     quoting: {}, flash: location.hash.startsWith('#r-') ? location.hash.slice(3) : null, flashed: false,
   };
@@ -103,7 +104,12 @@
     up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>',
     down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+    share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13"/></svg>',
   };
+
+  // Las publicaciones rápidas no tienen título: se usa el principio del texto.
+  const titleOf = (t) => t.title || plain(t.body).replace(/\s+/g, ' ').slice(0, 70);
 
   function voteHTML(t) {
     return `
@@ -204,7 +210,7 @@
   function threadHTML(t, i = 0) {
     const cat = catById[t.category_id] || CATEGORIES[7];
     const isOpen = state.open.has(t.id);
-    const actions = [act('share', 'Copiar enlace')];
+    const actions = [];
     if (state.me && !t.is_mine) actions.push(act('report-thread', 'Denunciar'));
     if (t.is_mine && !t.hidden && (!t.locked || isStaff())) actions.push(act('edit-thread', 'Editar'));
     if (t.is_mine && !t.hidden) actions.push(act('delete-thread', 'Eliminar'));
@@ -214,27 +220,32 @@
       actions.push(act(t.hidden ? 'unhide' : 'hide', t.hidden ? 'Restaurar' : 'Ocultar'));
     }
     const fresh = t.id in state.seen ? t.reply_count - state.seen[t.id] : 0;
+    const saved = state.saved.has(t.id);
+    const face = avatar(t.author, t.author_avatar);
+    const profile = /^[A-Za-z0-9_]{3,20}$/.test(t.author) ? `perfil.html?u=${encodeURIComponent(t.author)}` : null;
     return `
-    <article class="thread${isOpen ? ' open' : ''}${t.hidden ? ' is-hidden' : ''}" data-id="${esc(t.id)}" style="--c:var(${cat.color});animation-delay:${Math.min(i, 8) * 35}ms">
-      <div class="vote">${voteHTML(t)}</div>
-      <div>
+    <article class="thread${isOpen ? ' open' : ''}${t.hidden ? ' is-hidden' : ''}${t.title ? '' : ' no-title'}" data-id="${esc(t.id)}" style="--c:var(${cat.color});animation-delay:${Math.min(i, 8) * 35}ms">
+      <div class="t-side">${profile ? `<a href="${profile}" tabindex="-1" aria-hidden="true">${face}</a>` : face}</div>
+      <div class="t-main">
         <div class="thread-meta">
+          ${userLink(t.author)}<span>· ${ago(t.created_at)}</span>${editedTag(t)}
           <button class="tag" type="button" data-filter="${esc(cat.id)}">${esc(cat.name)}</button>
           ${t.pinned ? '<span class="pin">Fijado</span>' : ''}
           ${t.locked ? '<span class="pin">Cerrado</span>' : ''}
           ${t.hidden ? '<span class="pin">Oculto</span>' : ''}
           ${fresh > 0 && !isOpen ? `<span class="new-badge">${plural(fresh, 'nueva', 'nuevas')}</span>` : ''}
-          ${avatar(t.author, t.author_avatar)}
-          <span>${userLink(t.author)} · ${ago(t.created_at)}</span>${editedTag(t)}
         </div>
-        <h3><button class="thread-title" type="button" data-toggle aria-expanded="${isOpen}">${esc(t.title)}</button></h3>
+        ${t.title ? `<h3><button class="thread-title" type="button" data-toggle aria-expanded="${isOpen}">${esc(t.title)}</button></h3>` : ''}
         <p class="excerpt">${linkText(esc(t.body))}</p>
         ${t.image_path ? imageHTML(t.image_path) : ''}
         ${isOpen ? threadPollHTML(t) : ''}
-        <div class="thread-foot">
+        <div class="t-actions">
           <button class="stat" type="button" data-toggle aria-expanded="${isOpen}" aria-label="${plural(t.reply_count, 'respuesta', 'respuestas')}">${ICON.chat}${fmt(t.reply_count)}</button>
-          ${isOpen ? `<div class="acts">${actions.join('')}</div>` : ''}
+          <span class="vote">${voteHTML(t)}</span>
+          <button class="stat" type="button" data-bookmark aria-pressed="${saved}" aria-label="${saved ? 'Quitar de guardados' : 'Guardar'}">${ICON.bookmark}</button>
+          <button class="stat" type="button" data-act="share" aria-label="Copiar enlace">${ICON.share}</button>
         </div>
+        ${isOpen && actions.length ? `<div class="acts thread-acts">${actions.join('')}</div>` : ''}
         ${isOpen && !t.hidden ? reactionsHTML(t.id, t.id) : ''}
         ${isOpen ? repliesHTML(t) : ''}
       </div>
@@ -246,6 +257,12 @@
     const feed = $('#feed');
     if (!API.configured) {
       feed.innerHTML = '<div class="empty"><b>Estamos colocando las sillas.</b><p>El foro abrirá muy pronto.</p></div>';
+    } else if (state.feed !== 'all' && !state.me) {
+      feed.innerHTML = `<div class="empty"><b>Entra para ver esto.</b><p>${state.feed === 'saved' ? 'Tus hilos guardados' : 'Lo que publica la gente que sigues'} aparece aquí cuando entras en tu cuenta.</p><button class="btn btn-primary" type="button" data-act-global="login">Entrar</button></div>`;
+    } else if (!state.loading && !state.error && !state.threads.length && state.feed === 'following') {
+      feed.innerHTML = '<div class="empty"><b>Aún no sigues a nadie.</b><p>Entra en el perfil de alguien y pulsa «Seguir», o mira las sugerencias de «A quién seguir».</p></div>';
+    } else if (!state.loading && !state.error && !state.threads.length && state.feed === 'saved') {
+      feed.innerHTML = '<div class="empty"><b>Nada guardado todavía.</b><p>Pulsa el marcador de cualquier hilo para tenerlo a mano aquí.</p></div>';
     } else if (state.loading && !state.threads.length) {
       feed.innerHTML = '<div class="skeleton"></div>'.repeat(4);
     } else if (state.error && !state.threads.length) {
@@ -258,7 +275,23 @@
     }
     $('#more').hidden = !state.hasMore;
     $('#singleBar').hidden = !state.single;
-    $('#feedHead').hidden = !!state.single;
+    $('#savedBar').hidden = state.feed !== 'saved' || !!state.single;
+    $('#feedHead').hidden = !!state.single || state.feed === 'saved';
+    $('#catChips').hidden = !!state.single || state.feed !== 'all';
+    $('#quickForm').hidden = !state.me || !!state.single || state.feed === 'saved';
+  }
+
+  function updateTabs() {
+    $$('[data-sort]').forEach((b) => b.setAttribute('aria-pressed', state.feed === 'all' && b.dataset.sort === state.sort));
+    $$('[data-feed]').forEach((b) => b.setAttribute('aria-pressed', state.feed === b.dataset.feed));
+  }
+
+  // Filtrar o buscar siempre se hace sobre todo el foro.
+  function leaveFeedView() {
+    if (state.feed === 'all') return;
+    if (state.feed === 'saved') history.replaceState(null, '', location.pathname);
+    state.feed = 'all';
+    updateTabs();
   }
 
   function rerenderCard(id, focusSel) {
@@ -284,6 +317,8 @@
         <b>${esc(c.name)}</b><small>${esc(c.desc)}</small></button>`).join('');
     $('#cats').classList.toggle('filtering', !!state.cat);
     $('#clearCat').hidden = !state.cat;
+    $('#catChips').innerHTML = `<button class="chip" type="button" data-cat-clear aria-pressed="${!state.cat}">Todas</button>`
+      + CATEGORIES.map((c) => `<button class="chip" type="button" data-cat="${c.id}" aria-pressed="${state.cat === c.id}" style="--c:var(${c.color})">${esc(c.name)}</button>`).join('');
   }
 
   function renderStats() {
@@ -321,7 +356,7 @@
     const box = $('#tickerBox');
     box.hidden = threads.length < 3;
     if (box.hidden) return;
-    const items = threads.map((t) => `<a class="ticker-item" href="?hilo=${esc(t.id)}">${esc(t.title)}</a>`).join('');
+    const items = threads.map((t) => `<a class="ticker-item" href="?hilo=${esc(t.id)}">${esc(titleOf(t))}</a>`).join('');
     const group = (hidden) => `<div class="ticker-group"${hidden ? ' aria-hidden="true"' : ''}>${hidden ? items.replaceAll('<a ', '<a tabindex="-1" ') : items}${items.replaceAll('<a ', '<a tabindex="-1" ').repeat(2)}</div>`;
     $('#ticker').innerHTML = group(false) + group(true);
   }
@@ -337,20 +372,43 @@
       $('#reportsBtn').hidden = !isStaff();
     }
     $('#heroSignup').hidden = signed;
+    document.body.classList.toggle('signed-in', signed);
+    if (signed) {
+      $('#quickAvatar').innerHTML = avatar(state.me.username);
+      $('#quickBody').placeholder = `¿Qué se cuece, ${state.me.username}?`;
+    }
   }
+
+  function renderFollow(list) {
+    $('#followPanel').hidden = !list.length;
+    $('#follow').innerHTML = list.map((u) => `<li>${avatar(u.username, u.avatar_path)}<div>${userLink(u.username)}${u.bio ? `<small>${esc(u.bio)}</small>` : ''}</div>
+      <button class="btn btn-ghost btn-sm" type="button" data-follow="${esc(u.username)}" aria-pressed="false">Seguir</button></li>`).join('');
+  }
+
+  const setSavedBtn = (b, on) => {
+    b.setAttribute('aria-pressed', on);
+    b.setAttribute('aria-label', on ? 'Quitar de guardados' : 'Guardar');
+  };
 
   /* ---------- Datos ---------- */
   async function loadThreads({ append = false } = {}) {
     if (!API.configured) { state.loading = false; renderFeed(); return; }
     const req = ++state.requestId;
+    if (state.feed !== 'all' && !state.me && !state.single) {
+      state.loading = false; state.threads = []; state.hasMore = false; renderFeed();
+      return;
+    }
     state.loading = true;
     state.error = false;
     if (!append) { state.threads = []; state.hasMore = false; renderFeed(); }
     try {
-      const rows = await API.listThreads({
-        sort: state.sort, category: state.cat, q: state.q.trim(), thread: state.single,
-        limit: PAGE + 1, offset: append ? state.threads.length : 0,
-      });
+      const offset = append ? state.threads.length : 0;
+      const rows = state.feed !== 'all' && !state.single
+        ? await API.feed(state.feed, PAGE + 1, offset)
+        : await API.listThreads({
+          sort: state.sort, category: state.cat, q: state.q.trim(), thread: state.single,
+          limit: PAGE + 1, offset,
+        });
       if (req !== state.requestId) return;
       state.hasMore = !state.single && rows.length > PAGE;
       const page = rows.slice(0, PAGE);
@@ -365,7 +423,7 @@
           return;
         }
         state.open.add(state.single);
-        document.title = `${rows[0].title} · Foropayos`;
+        document.title = `${titleOf(rows[0])} · Foropayos`;
         loadReplies(state.single);
       }
       renderFeed();
@@ -408,6 +466,16 @@
     API.poll().then((p) => { state.poll = p; renderPoll(); }).catch(() => {});
     API.leaders().then(renderLeaders).catch(() => renderLeaders([]));
     API.listThreads({ sort: 'hot', limit: 8, offset: 0 }).then(renderTicker).catch(() => {});
+    if (state.me) API.whoToFollow().then(renderFollow).catch(() => renderFollow([]));
+    else renderFollow([]);
+  }
+
+  async function refreshSaved() {
+    try { state.saved = new Set(state.me ? await API.myBookmarks() : []); } catch (e) { state.saved = new Set(); }
+    $$('.thread').forEach((card) => {
+      const b = $('[data-bookmark]', card);
+      if (b) setSavedBtn(b, state.saved.has(card.dataset.id));
+    });
   }
 
   function dropSingle() {
@@ -425,6 +493,7 @@
   function setCat(id, scroll) {
     state.cat = state.cat === id ? null : id;
     dropSingle();
+    leaveFeedView();
     renderCats();
     loadThreads();
     if (scroll && state.cat) $('#hilos').scrollIntoView();
@@ -668,6 +737,45 @@
     return undefined;
   }
 
+  async function toggleSave(card, btn) {
+    if (!requireAuth()) return;
+    const id = card.dataset.id;
+    const was = state.saved.has(id);
+    if (was) state.saved.delete(id); else state.saved.add(id);
+    setSavedBtn(btn, !was);
+    try {
+      await API.bookmark(id);
+      toast(was ? 'Quitado de guardados.' : 'Guardado. Lo tienes en «Guardados».');
+    } catch (e) {
+      if (was) state.saved.add(id); else state.saved.delete(id);
+      setSavedBtn(btn, was);
+      toast(errorText(e));
+    }
+  }
+
+  async function followFromList(btn) {
+    if (!requireAuth()) return;
+    const next = btn.getAttribute('aria-pressed') !== 'true';
+    btn.disabled = true;
+    try {
+      await API.follow(btn.dataset.follow, next);
+      btn.setAttribute('aria-pressed', next);
+      btn.textContent = next ? 'Siguiendo' : 'Seguir';
+      if (state.feed === 'following') loadThreads();
+    } catch (e) { toast(errorText(e)); }
+    btn.disabled = false;
+  }
+
+  function toggleThread(id, focusSel) {
+    if (state.open.has(id)) {
+      state.open.delete(id);
+    } else {
+      state.open.add(id);
+      loadReplies(id);
+    }
+    rerenderCard(id, focusSel);
+  }
+
   const voting = new Set();
   async function vote(card, dir) {
     if (!requireAuth()) return;
@@ -749,7 +857,7 @@
     const title = f.title.value.trim();
     const body = f.body.value.trim();
     const err = $('#editError');
-    if (kind === 'thread' && title.length < 5) { err.textContent = 'Ponle un título de al menos 5 caracteres.'; return; }
+    if (kind === 'thread' && title && title.length < 5) { err.textContent = 'Si pones título, que tenga al menos 5 caracteres.'; return; }
     if (!body) { err.textContent = 'El mensaje no puede quedar vacío.'; return; }
     busy($('button[type=submit]', e.target), async () => {
       try {
@@ -760,6 +868,49 @@
         editDlg.close();
         rerenderCard(thread.id);
         toast('Cambios guardados.');
+      } catch (x) { err.textContent = errorText(x); }
+    });
+  });
+
+  /* ---------- Publicar ---------- */
+  async function publish({ title, body, cat, file, options }) {
+    const image = file ? await API.upload(file) : null;
+    await API.createThread(cat, title, body, image, options);
+    state.cat = null; state.q = ''; state.sort = 'new'; state.feed = 'all';
+    dropSingle();
+    $('#search').value = '';
+    updateTabs();
+    renderCats();
+    await loadThreads();
+    refreshStats();
+    toast('¡Publicado! A ver qué dicen.');
+  }
+
+  const quick = $('#quickForm');
+  const QUICK_DRAFT = 'draft.quick';
+  function updateCount() {
+    $('#quickCount').textContent = `${fmt(quick.elements.body.value.length)}/5000`;
+  }
+  quick.addEventListener('input', (e) => {
+    if (e.target.name !== 'body') return;
+    storeSet(QUICK_DRAFT, e.target.value || null);
+    updateCount();
+  });
+  quick.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = quick.elements;
+    const body = f.body.value.trim();
+    const err = $('#quickError');
+    if (!requireAuth()) return;
+    if (!body) { err.textContent = 'Escribe algo antes de publicar.'; f.body.focus(); return; }
+    busy($('button[type=submit]', quick), async () => {
+      try {
+        await publish({ title: '', body, cat: f.cat.value, file: f.image.files[0], options: null });
+        quick.reset();
+        $('.file-name', quick).textContent = '';
+        storeSet(QUICK_DRAFT, null);
+        err.textContent = '';
+        updateCount();
       } catch (x) { err.textContent = errorText(x); }
     });
   });
@@ -804,11 +955,13 @@
       const id = e.target.closest('.thread').dataset.id;
       state.pendingImg[id] = file;
       rerenderCard(id, 'textarea');
-    } else if (e.target.matches('#composerImage')) {
+    } else if (e.target.matches('[data-composer-image]')) {
       const file = e.target.files[0];
       const problem = file && imageError(file);
-      $('#composerError').textContent = problem || '';
+      $('.form-error', e.target.form).textContent = problem || '';
       if (problem) e.target.value = '';
+      const name = $('.file-name', e.target.form);
+      if (name) name.textContent = problem || !file ? '' : file.name;
     }
   });
 
@@ -816,6 +969,21 @@
     const t = e.target;
     if (t.closest('[data-open-composer]')) return openComposer();
     if (t.closest('[data-act-global="reload"]')) return loadThreads();
+    if (t.closest('[data-act-global="login"]')) return openAuth('login');
+    if (t.closest('[data-cat-clear]')) { if (state.cat) setCat(state.cat, false); return undefined; }
+
+    const followBtn = t.closest('[data-follow]');
+    if (followBtn) return followFromList(followBtn);
+
+    if (t.closest('[data-quick-more]')) {
+      const f = $('#composerForm').elements;
+      f.body.value = quick.elements.body.value;
+      f.cat.value = quick.elements.cat.value;
+      quick.reset();
+      storeSet(QUICK_DRAFT, null);
+      updateCount();
+      return openComposer();
+    }
 
     const cat = t.closest('[data-cat]');
     if (cat) return setCat(cat.dataset.cat, true);
@@ -829,7 +997,17 @@
     const sort = t.closest('[data-sort]');
     if (sort) {
       state.sort = sort.dataset.sort;
-      $$('[data-sort]').forEach((b) => b.setAttribute('aria-pressed', b === sort));
+      state.feed = 'all';
+      updateTabs();
+      return loadThreads();
+    }
+
+    const feedBtn = t.closest('[data-feed]');
+    if (feedBtn) {
+      if (!requireAuth()) return undefined;
+      state.feed = feedBtn.dataset.feed;
+      dropSingle();
+      updateTabs();
       return loadThreads();
     }
 
@@ -870,19 +1048,18 @@
       return undefined;
     }
 
+    const bm = t.closest('[data-bookmark]');
+    if (bm) return toggleSave(card, bm);
+
     const a = t.closest('[data-act]');
     if (a) return handleAct(a.dataset.act, card, a);
 
-    if (t.closest('[data-toggle]')) {
-      const id = card.dataset.id;
-      if (state.open.has(id)) {
-        state.open.delete(id);
-      } else {
-        state.open.add(id);
-        loadReplies(id);
-      }
-      rerenderCard(id, '.thread-title');
-    }
+    // Abrir pulsando la tarjeta, salvo en controles, enlaces o al seleccionar texto.
+    const toggler = t.closest('[data-toggle]');
+    const bodyClick = !toggler && t.closest('.t-main, .t-side')
+      && !t.closest('a, button, input, textarea, select, label, summary, .replies, .thread-poll, .reacts, .acts, .post-img, [data-spoiler]')
+      && !String(window.getSelection()).trim();
+    if (toggler || bodyClick) toggleThread(card.dataset.id, toggler ? '[data-toggle]' : null);
     return undefined;
   });
 
@@ -914,27 +1091,17 @@
     const err = $('#composerError');
     const title = f.title.value.trim();
     const body = f.body.value.trim();
-    if (title.length < 5) { err.textContent = 'Ponle un título de al menos 5 caracteres.'; f.title.focus(); return; }
+    if (title && title.length < 5) { err.textContent = 'Si pones título, que tenga al menos 5 caracteres.'; f.title.focus(); return; }
     if (!body) { err.textContent = 'Cuéntanos algo en el mensaje.'; f.body.focus(); return; }
     const filled = [...f.opt].map((o) => o.value.trim()).filter(Boolean);
     if (filled.length === 1) { err.textContent = 'La encuesta necesita al menos dos opciones.'; return; }
     busy($('button[type=submit]', e.target), async () => {
       try {
-        const file = f.image.files[0];
-        const image = file ? await API.upload(file) : null;
-        await API.createThread(f.cat.value, title, body, image, filled.length ? filled : null);
+        await publish({ title, body, cat: f.cat.value, file: f.image.files[0], options: filled.length ? filled : null });
         e.target.reset();
         storeSet(DRAFT_KEY, null);
         composer.close();
-        state.cat = null; state.q = ''; state.sort = 'new';
-        dropSingle();
-        $('#search').value = '';
-        $$('[data-sort]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.sort === 'new'));
-        renderCats();
-        await loadThreads();
-        refreshStats();
         $('#hilos').scrollIntoView();
-        toast('¡Hilo abierto! A ver qué dicen.');
       } catch (x) { err.textContent = errorText(x); }
     });
   });
@@ -973,6 +1140,7 @@
     searchTimer = setTimeout(() => {
       state.q = e.target.value;
       dropSingle();
+      leaveFeedView();
       loadThreads();
     }, 300);
   });
@@ -989,13 +1157,20 @@
 
   /* ---------- Inicio ---------- */
   $('#composerCat').innerHTML = CATEGORIES.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('#quickCat').innerHTML = $('#composerCat').innerHTML;
+  $('#quickCat').value = 'barra';
+  quick.elements.body.value = storeGet(QUICK_DRAFT, '');
+  updateCount();
   const param = new URLSearchParams(location.search).get('hilo');
   if (param && UUID.test(param)) state.single = param;
 
   const startUrl = new URL(location.href);
   const wantsLogin = startUrl.searchParams.has('entrar');
-  if (wantsLogin) {
+  const wantsCompose = startUrl.searchParams.has('publicar');
+  if (startUrl.searchParams.get('vista') === 'guardados') state.feed = 'saved';
+  if (wantsLogin || wantsCompose) {
     startUrl.searchParams.delete('entrar');
+    startUrl.searchParams.delete('publicar');
     history.replaceState(null, '', startUrl);
   }
 
@@ -1021,15 +1196,23 @@
       if (uid === lastUser) return;
       const first = lastUser === undefined;
       lastUser = uid;
-      if (first && !uid && wantsLogin) openAuth('login');
+      if (first && !uid && (wantsLogin || wantsCompose)) openAuth('login');
       if (!uid) {
         state.me = null;
+        state.saved = new Set();
         renderUser();
+        renderFeed();
         if (!first) { state.replies = {}; state.extras = {}; state.open.clear(); loadThreads(); refreshSide(); }
         return;
       }
       // Recarga lo que depende del usuario: sus votos y acciones disponibles.
-      refreshMe().then(() => { if (!first) { state.replies = {}; state.extras = {}; state.open.clear(); } loadThreads(); refreshSide(); });
+      refreshMe().then(() => {
+        if (!first) { state.replies = {}; state.extras = {}; state.open.clear(); }
+        loadThreads();
+        refreshSide();
+        refreshSaved();
+        if (first && wantsCompose) openComposer();
+      });
     });
     loadThreads();
     refreshStats();

@@ -45,8 +45,8 @@
       <div class="post-rank" aria-label="Puesto ${i + 1}">${i + 1}</div>
       <div>
         <div class="post-meta">${avatar(p.author, p.author_avatar)}${userLink(p.author)}<span>· ${ago(p.created_at)}</span>${p.edited_at ? '<span class="edited">editado</span>' : ''}<span class="tag">${esc(name)}</span></div>
-        <a class="post-title" href="${url}">${esc(p.title)}</a>
-        <p class="post-text">${linkText(esc(p.body))}</p>
+        ${p.title ? `<a class="post-title" href="${url}">${esc(p.title)}</a>` : ''}
+        <p class="post-text${p.title ? '' : ' post-main'}">${linkText(esc(p.body))}</p>
         ${p.image_path ? imageHTML(p.image_path) : ''}
         <div class="post-actions">
           <span class="vote-group" style="display:contents">${voteHTML(p)}</span>
