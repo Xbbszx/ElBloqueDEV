@@ -258,7 +258,7 @@
     if (!API.configured) {
       feed.innerHTML = '<div class="empty"><b>Estamos colocando las sillas.</b><p>El foro abrirá muy pronto.</p></div>';
     } else if (state.feed !== 'all' && !state.me) {
-      feed.innerHTML = `<div class="empty"><b>Entra para ver esto.</b><p>${state.feed === 'saved' ? 'Tus hilos guardados' : 'Lo que publica la gente que sigues'} aparece aquí cuando entras en tu cuenta.</p><button class="btn btn-primary" type="button" data-act-global="login">Entrar</button></div>`;
+      feed.innerHTML = `<div class="empty"><b>Entra para ver esto.</b><p>${state.feed === 'saved' ? 'Tus hilos guardados aparecen' : 'Lo que publica la gente que sigues aparece'} aquí cuando entras en tu cuenta.</p><button class="btn btn-primary" type="button" data-act-global="login">Entrar</button></div>`;
     } else if (!state.loading && !state.error && !state.threads.length && state.feed === 'following') {
       feed.innerHTML = '<div class="empty"><b>Aún no sigues a nadie.</b><p>Entra en el perfil de alguien y pulsa «Seguir», o mira las sugerencias de «A quién seguir».</p></div>';
     } else if (!state.loading && !state.error && !state.threads.length && state.feed === 'saved') {
