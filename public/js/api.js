@@ -1,0 +1,101 @@
+// Única capa que habla con Supabase.
+window.API = (() => {
+  'use strict';
+  const cfg = window.FOROPAYOS_CONFIG || {};
+  const configured = !!(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
+  const client = configured ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
+
+  async function rpc(name, args) {
+    const { data, error } = await client.rpc(name, args || {});
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  async function auth(promise) {
+    const { data, error } = await promise;
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  async function currentUserId() {
+    const { data } = await client.auth.getSession();
+    if (!data.session) throw new Error('AUTH_REQUIRED');
+    return data.session.user.id;
+  }
+
+  const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+
+  async function purgeMyMedia() {
+    const uid = await currentUserId();
+    const { data } = await client.storage.from('media').list(uid, { limit: 1000 });
+    if (data?.length) await client.storage.from('media').remove(data.map((f) => `${uid}/${f.name}`));
+  }
+
+  const home = () => new URL('./', location.href).href;
+
+  return {
+    configured,
+
+    onAuth(cb) {
+      // Supabase no permite más llamadas dentro de este callback, de ahí el setTimeout.
+      client.auth.onAuthStateChange((event, session) => setTimeout(() => cb(event, session), 0));
+    },
+    signIn: (email, password, captchaToken) => auth(client.auth.signInWithPassword({ email, password, options: { captchaToken } })),
+    signUp: (email, password, username, captchaToken) => auth(client.auth.signUp({
+      email, password, options: { data: { username }, emailRedirectTo: home(), captchaToken },
+    })),
+    signOut: () => auth(client.auth.signOut()),
+    resetPassword: (email, captchaToken) => auth(client.auth.resetPasswordForEmail(email, { redirectTo: home(), captchaToken })),
+    updatePassword: (password) => auth(client.auth.updateUser({ password })),
+
+    me: () => rpc('me'),
+    usernameAvailable: (name) => rpc('username_available', { p_name: name }),
+    listThreads: ({ sort, category, q, limit, offset, thread }) => rpc('list_threads', {
+      p_sort: sort, p_category: category || null, p_q: q || null,
+      p_limit: limit, p_offset: offset, p_thread: thread || null,
+    }),
+    trending: ({ mode, hours, tag, limit, offset }) => rpc('trending_threads', {
+      p_mode: mode, p_hours: hours, p_tag: tag || null, p_limit: limit, p_offset: offset,
+    }),
+    topics: (hours) => rpc('trending_topics', { p_hours: hours }),
+    listReplies: (thread) => rpc('list_replies', { p_thread: thread }),
+    stats: () => rpc('forum_stats'),
+    leaders: () => rpc('weekly_leaders'),
+    poll: () => rpc('get_active_poll'),
+    createThread: (category, title, body, image, options) => rpc('create_thread', {
+      p_category: category, p_title: title, p_body: body, p_image: image || null, p_options: options || null,
+    }),
+    mediaUrl: (path) => `${cfg.supabaseUrl}/storage/v1/object/public/media/${path.split('/').map(encodeURIComponent).join('/')}`,
+    async upload(file) {
+      const path = `${await currentUserId()}/${crypto.randomUUID()}.${EXT[file.type]}`;
+      const { error } = await client.storage.from('media').upload(path, file, { contentType: file.type });
+      if (error) throw new Error(error.message);
+      return path;
+    },
+    editPost: (kind, id, title, body) => rpc('edit_post', { p_kind: kind, p_id: id, p_title: title, p_body: body }),
+    voteReply: (reply, value) => rpc('vote_reply', { p_reply: reply, p_value: value }),
+    react: (thread, target, reaction) => rpc('toggle_reaction', { p_thread: thread, p_target: target, p_reaction: reaction }),
+    extras: (thread) => rpc('get_thread_extras', { p_thread: thread }),
+    searchUsers: (prefix) => rpc('search_users', { p_prefix: prefix }),
+    setAvatar: (path) => rpc('set_my_avatar', { p_path: path }),
+    createReply: (thread, body, quote, image) => rpc('create_reply', { p_thread: thread, p_body: body, p_quote: quote || null, p_image: image || null }),
+    listNotifications: () => rpc('list_notifications'),
+    unreadNotifications: () => rpc('unread_notifications'),
+    markNotificationsRead: (id) => rpc('mark_notifications_read', { p_id: id || null }),
+    profile: (username) => rpc('get_profile', { p_username: username }),
+    userPosts: (username, kind, limit, offset) => rpc('list_user_posts', { p_username: username, p_kind: kind, p_limit: limit, p_offset: offset }),
+    setBio: (bio) => rpc('set_my_bio', { p_bio: bio }),
+    voteThread: (thread, value) => rpc('vote_thread', { p_thread: thread, p_value: value }),
+    votePoll: (option) => rpc('vote_poll', { p_option: option }),
+    report: (kind, id, reason, details) => rpc('report_content', { p_kind: kind, p_id: id, p_reason: reason, p_details: details }),
+    deleteMine: (kind, id) => rpc('delete_my_post', { p_kind: kind, p_id: id }),
+    async deleteAccount() {
+      await purgeMyMedia().catch(() => {});
+      return rpc('delete_my_account');
+    },
+    moderate: (kind, id, action) => rpc('moderate', { p_kind: kind, p_id: id, p_action: action }),
+    ban: (user, banned) => rpc('ban_user', { p_user: user, p_banned: banned }),
+    listReports: () => rpc('list_reports'),
+    resolveReport: (id, status) => rpc('resolve_report', { p_id: id, p_status: status }),
+  };
+})();

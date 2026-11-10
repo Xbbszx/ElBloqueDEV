@@ -1,0 +1,28 @@
+[build]
+  publish = "public"
+
+[[edge_functions]]
+  path = "/"
+  function = "seo"
+
+[[edge_functions]]
+  path = "/index.html"
+  function = "seo"
+
+[[edge_functions]]
+  path = "/sitemap.xml"
+  function = "seo"
+
+[[edge_functions]]
+  path = "/robots.txt"
+  function = "seo"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"

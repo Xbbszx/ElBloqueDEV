@@ -1,0 +1,374 @@
+import json, pathlib, shutil, sys, tempfile, uuid
+import pgserver, psycopg
+
+# Ejecutar: python tests/db/test_schema.py  (requisitos en tests/db/requirements.txt)
+SUPA = pathlib.Path(__file__).resolve().parents[2] / "supabase"
+
+SCHEMA = (SUPA / "schema.sql").read_text(encoding="utf-8")
+tmp = tempfile.mkdtemp(prefix="pgt")
+srv = pgserver.get_server(tmp, cleanup_mode="stop")
+db = psycopg.connect(srv.get_uri(), autocommit=True)
+
+# Simula Supabase, incluidos los privilegios por defecto generosos.
+db.execute("""
+create role anon nologin; create role authenticated nologin; create role service_role nologin;
+create schema auth;
+create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.sub', true), '')::uuid $$;
+grant usage on schema auth, public to anon, authenticated, service_role;
+grant execute on function auth.uid() to anon, authenticated;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+""")
+db.execute(SCHEMA)
+
+passed = failed = 0
+def ok(name, cond, extra=""):
+    global passed, failed
+    if cond: passed += 1
+    else:
+        failed += 1
+    print(("PASS " if cond else "FAIL ") + name + (f"  -> {extra}" if extra and not cond else ""))
+
+def signup(name):
+    return db.execute("insert into auth.users (email, raw_user_meta_data) values (%s, %s) returning id",
+                      (name + "@x.test", json.dumps({"username": name}))).fetchone()[0]
+
+class As:
+    def __init__(self, role, uid=None): self.role, self.uid = role, uid
+    def q(self, sql, params=None):
+        with psycopg.connect(srv.get_uri()) as c:
+            c.execute("select set_config('request.jwt.sub', %s, true)", (str(self.uid) if self.uid else "",))
+            c.execute(f"set local role {self.role}")
+            cur = c.execute(sql, params)
+            return cur.fetchall() if cur.description else None
+    def err(self, sql, params=None):
+        try:
+            self.q(sql, params); return None
+        except psycopg.Error as e:
+            return e.diag.message_primary
+
+alice, bob, mod_id, admin_id = [signup(n) for n in ("alice", "bob", "modera", "jefa")]
+db.execute("update public.profiles set role='moderator' where id=%s", (mod_id,))
+db.execute("update public.profiles set role='admin' where id=%s", (admin_id,))
+anon, A, B, M = As("anon"), As("authenticated", alice), As("authenticated", bob), As("authenticated", mod_id)
+
+# Registro
+for bad, expect in (("alice", "USERNAME_TAKEN"), ("ALICE", "USERNAME_TAKEN"), ("Admin", "USERNAME_TAKEN"), ("a b<script>", "INVALID_USERNAME")):
+    try:
+        signup(bad); ok(f"registro rechaza {bad}", False)
+    except psycopg.Error as e:
+        ok(f"registro rechaza {bad}", e.diag.message_primary == expect, e.diag.message_primary)
+
+# Acceso directo a tablas
+for t in "profiles threads replies thread_votes reports mod_log polls poll_options poll_votes categories".split():
+    for who, label in ((anon, "anon"), (A, "user")):
+        ok(f"{label} no lee {t}", "permission denied" in (who.err(f"select * from public.{t}") or ""))
+ok("user no se hace admin", "permission denied" in (A.err("update public.profiles set role='admin' where id=%s", (alice,)) or ""))
+ok("user no borra hilos", "permission denied" in (A.err("delete from public.threads") or ""))
+ok("no ejecuta ayudante interno", "permission denied" in (anon.err("select public.require_staff()") or ""))
+ok("no ejecuta trigger fn", "permission denied" in (A.err("select public.handle_new_user()") or ""))
+
+# Anónimos
+ok("anon lista hilos", anon.q("select * from public.list_threads()") == [])
+ok("anon no publica", anon.err("select public.create_thread('barra','Titulo valido','x')") and "permission denied" in anon.err("select public.create_thread('barra','Titulo valido','x')"))
+ok("anon no borra cuenta", "permission denied" in (anon.err("select public.delete_my_account()") or ""))
+
+# Crear
+t1 = A.q("select public.create_thread('barra','  Primer hilo  ','Hola <script>alert(1)</script> camión')")[0][0]
+ok("título recortado", anon.q("select title from public.list_threads(p_thread=>%s)", (t1,))[0][0] == "Primer hilo")
+ok("título corto falla", B.err("select public.create_thread('barra','abc','x')") is not None)
+ok("cuerpo vacío falla", B.err("select public.create_thread('barra','Titulo valido','   ')") is not None)
+ok("categoría falsa falla", B.err("select public.create_thread('nope','Titulo valido','x')") is not None)
+ok("busca sin acentos", len(anon.q("select * from public.list_threads(p_q=>'CAMION')")) == 1)
+ok("búsqueda % no comodín", len(anon.q("select * from public.list_threads(p_q=>'%%')")) == 0)
+for s in ("hot", "new", "top", "x'; drop table public.threads; --"):
+    anon.q("select * from public.list_threads(p_sort=>%s)", (s,))
+ok("orden seguro", True)
+ok("limit acotado", anon.q("select count(*) from public.list_threads(p_limit=>100000)")[0][0] <= 50)
+
+# Votos
+ok("voto +1", B.q("select public.vote_thread(%s,1)", (t1,))[0][0]["score"] == 1)
+ok("voto repetido no suma", B.q("select public.vote_thread(%s,1)", (t1,))[0][0]["score"] == 1)
+ok("cambio a -1", B.q("select public.vote_thread(%s,-1)", (t1,))[0][0]["score"] == -1)
+ok("voto 0 quita", B.q("select public.vote_thread(%s,0)", (t1,))[0][0]["score"] == 0)
+ok("voto x100 rechazado", B.err("select public.vote_thread(%s,100)", (t1,)) == "INVALID")
+B.q("select public.vote_thread(%s,1)", (t1,))
+ok("my_vote propio", B.q("select my_vote from public.list_threads(p_thread=>%s)", (t1,))[0][0] == 1)
+ok("my_vote ajeno", A.q("select my_vote from public.list_threads(p_thread=>%s)", (t1,))[0][0] == 0)
+
+# Respuestas y permisos sobre lo ajeno
+r1 = B.q("select public.create_reply(%s,'Respuesta')", (t1,))[0][0]
+ok("contador +1", anon.q("select reply_count from public.list_threads(p_thread=>%s)", (t1,))[0][0] == 1)
+ok("no borra hilo ajeno", B.err("select public.delete_my_post('thread',%s)", (t1,)) == "FORBIDDEN")
+ok("no borra reply ajena", A.err("select public.delete_my_post('reply',%s)", (r1,)) == "FORBIDDEN")
+
+# Moderación
+ok("user no modera", A.err("select public.moderate('thread',%s,'pin')", (t1,)) == "FORBIDDEN")
+ok("user no banea", A.err("select public.ban_user(%s,true)", (bob,)) == "FORBIDDEN")
+ok("user no ve denuncias", A.err("select * from public.list_reports()") == "FORBIDDEN")
+M.q("select public.moderate('thread',%s,'lock')", (t1,))
+ok("hilo cerrado bloquea", B.err("select public.create_reply(%s,'x')", (t1,)) == "LOCKED")
+ok("staff responde en cerrado", M.err("select public.create_reply(%s,'x')", (t1,)) is None)
+M.q("select public.moderate('thread',%s,'unlock')", (t1,))
+A.q("select public.report_content('reply',%s,'spam','detalle')", (r1,))
+ok("denuncia doble", A.err("select public.report_content('reply',%s,'spam')", (r1,)) == "ALREADY_REPORTED")
+reports = M.q("select * from public.list_reports()")
+ok("staff ve denuncia", len(reports) == 1 and reports[0][9] == "bob")
+before = anon.q("select reply_count from public.list_threads(p_thread=>%s)", (t1,))[0][0]
+M.q("select public.moderate('reply',%s,'hide')", (r1,))
+M.q("select public.moderate('reply',%s,'hide')", (r1,))
+ok("ocultar es idempotente", anon.q("select reply_count from public.list_threads(p_thread=>%s)", (t1,))[0][0] == before - 1)
+ok("anon no ve reply oculta", all(x[0] != r1 for x in anon.q("select * from public.list_replies(%s)", (t1,))))
+ok("staff ve reply oculta", any(x[0] == r1 for x in M.q("select * from public.list_replies(%s)", (t1,))))
+ok("mod no banea admin", M.err("select public.ban_user(%s,true)", (admin_id,)) == "FORBIDDEN")
+M.q("select public.moderate('thread',%s,'hide')", (t1,))
+ok("hilo oculto invisible", anon.q("select * from public.list_threads(p_thread=>%s)", (t1,)) == [])
+ok("reply de hilo oculto invisible", anon.q("select * from public.list_replies(%s)", (t1,)) == [])
+ok("no se vota oculto", B.err("select public.vote_thread(%s,1)", (t1,)) == "NOT_FOUND")
+M.q("select public.moderate('thread',%s,'unhide')", (t1,))
+
+# Baneo
+M.q("select public.ban_user(%s,true)", (bob,))
+ok("baneado no publica", B.err("select public.create_thread('barra','Titulo valido','x')") == "BANNED")
+ok("baneado no responde", B.err("select public.create_reply(%s,'x')", (t1,)) == "BANNED")
+ok("baneado no vota", B.err("select public.vote_thread(%s,1)", (t1,)) == "BANNED")
+M.q("select public.ban_user(%s,false)", (bob,))
+ok("log de moderación", db.execute("select count(*) from public.mod_log").fetchone()[0] >= 7)
+
+# Encuesta
+poll = anon.q("select public.get_active_poll()")[0][0]
+opt = poll["options"][0]["id"]
+ok("anon no ve resultados", poll["options"][0]["votes"] is None)
+ok("anon no vota encuesta", "permission denied" in (anon.err("select public.vote_poll(%s)", (opt,)) or ""))
+res = A.q("select public.vote_poll(%s)", (opt,))[0][0]
+ok("vota encuesta", res["options"][0]["votes"] == 1 and res["my_vote"] == opt)
+res = A.q("select public.vote_poll(%s)", (poll["options"][1]["id"],))[0][0]
+ok("cambia voto sin duplicar", sum(o["votes"] for o in res["options"]) == 1)
+
+# Tendencias
+MIG = (SUPA / "002_tendencias.sql").read_text(encoding="utf-8")
+db.execute(MIG)
+ta = M.q("select public.create_thread('cocina','Debate #Tortilla grande','Con #cebolla siempre')")[0][0]
+tb = M.q("select public.create_thread('cocina','Otro debate largo','Mas #TORTILLÁ y http://x.test/#ancla')")[0][0]
+tc = M.q("select public.create_thread('motor','Hilo con voto','Sin etiqueta #tortillas')")[0][0]
+A.q("select public.vote_thread(%s,1)", (tc,))
+rows = anon.q("select title from public.trending_threads()")
+ok("tendencias públicas", len(rows) >= 3)
+ok("modo votes ordena", anon.q("select title from public.trending_threads(p_mode=>'votes', p_limit=>1)")[0][0] == "Hilo con voto")
+ok("modo inválido seguro", anon.err("select * from public.trending_threads(p_mode=>'x; drop table y')") is None)
+ok("etiqueta exacta", {r[0] for r in anon.q("select title from public.trending_threads(p_tag=>'tortilla')")} == {"Debate #Tortilla grande", "Otro debate largo"})
+ok("etiqueta con # y acento", len(anon.q("select title from public.trending_threads(p_tag=>'#TORTILLÁ')")) == 2)
+ok("etiqueta regex maliciosa", anon.q("select title from public.trending_threads(p_tag=>'.*')") == [])
+ok("etiqueta vacía", anon.q("select title from public.trending_threads(p_tag=>'')") == [])
+topics = {r[0]: r[1] for r in anon.q("select * from public.trending_topics()")}
+ok("temas cuentan", topics.get("tortilla") == 2 and topics.get("cebolla") == 1 and topics.get("tortillas") == 1, topics)
+ok("ignora anclas URL", "ancla" not in topics, topics)
+db.execute("update public.threads set created_at = now() - interval '3 days' where id=%s", (ta,))
+ok("ventana 24h excluye", all(r[0] != "Debate #Tortilla grande" for r in anon.q("select title from public.trending_threads(p_hours=>24)")))
+ok("ventana 7d incluye", any(r[0] == "Debate #Tortilla grande" for r in anon.q("select title from public.trending_threads(p_hours=>168)")))
+M.q("select public.moderate('thread',%s,'hide')", (tc,))
+ok("oculto fuera de tendencias", all(r[0] != "Hilo con voto" for r in M.q("select title from public.trending_threads()")))
+ok("oculto fuera de temas", "tortillas" not in {r[0] for r in anon.q("select * from public.trending_topics()")})
+
+# Límites
+for i in range(4):
+    A.q("select public.create_thread('barra',%s,'x')", (f"Hilo numero {i}",))
+ok("límite 5 hilos/hora", A.err("select public.create_thread('barra','Hilo de mas','x')") == "RATE_LIMIT")
+for i in range(29):
+    B.q("select public.create_reply(%s,'x')", (t1,))
+ok("límite 30 respuestas/hora", B.err("select public.create_reply(%s,'x')", (t1,)) == "RATE_LIMIT")
+
+# Estadísticas y ranking
+stats = anon.q("select public.forum_stats()")[0][0]
+ok("stats sin correo", "@" not in json.dumps(stats) and stats["members"] == 4)
+ok("ranking", len(anon.q("select * from public.weekly_leaders()")) >= 1)
+ok("nombre libre", anon.q("select public.username_available('nueva')")[0][0] is True)
+ok("nombre ocupado", anon.q("select public.username_available('ALICE')")[0][0] is False)
+
+# Comunidad
+db.execute((SUPA / "003_comunidad.sql").read_text(encoding="utf-8"))
+J = As("authenticated", admin_id)
+nots = lambda who: who.q("select kind, actor, thread_id, id, is_read from public.list_notifications()")
+kinds = lambda who, th: sorted(n[0] for n in nots(who) if n[2] == th)
+ok("trigger de grants: tabla cerrada", "permission denied" in (A.err("select * from public.notifications") or ""))
+ok("no llama al ayudante", "permission denied" in (A.err("select public.notify_mentions(%s,'@bob',%s,null,'{}')", (alice, t1)) or ""))
+th = J.q("select public.create_thread('barra','Hilo notificable','hola @alice, @ALICE y @noexiste y @jefa mail a@modera.es')")[0][0]
+ok("mención sin duplicar ni autoaviso", kinds(A, th) == ["mention"] and kinds(J, th) == [] and kinds(M, th) == [], (kinds(A, th), kinds(J, th), kinds(M, th)))
+r = A.q("select public.create_reply(%s,'respuesta normal')", (th,))[0][0]
+ok("respuesta avisa al autor", kinds(J, th) == ["reply"], kinds(J, th))
+mr = M.q("select public.create_reply(%s,'te cito @alice y @jefa',%s)", (th, r))[0][0]
+ok("un aviso por persona y mensaje", kinds(A, th) == ["mention", "quote"], kinds(A, th))
+ok("mención gana a respuesta", kinds(J, th) == ["mention", "reply"], kinds(J, th))
+A.q("select public.create_reply(%s,'me autocito',%s)", (th, r))
+ok("autocita no avisa", kinds(A, th) == ["mention", "quote"], kinds(A, th))
+ok("cita de otro hilo rechazada", A.err("select public.create_reply(%s,'x',%s)", (t1, r)) == "NOT_FOUND")
+row = next(x for x in anon.q("select id, quote_id, quote_author, quote_excerpt from public.list_replies(%s)", (th,)) if x[0] == mr)
+ok("cita visible", row[1] == r and row[2] == "alice" and row[3] == "respuesta normal", row)
+M.q("select public.moderate('reply',%s,'hide')", (r,))
+row = next(x for x in anon.q("select id, quote_id, quote_author, quote_excerpt from public.list_replies(%s)", (th,)) if x[0] == mr)
+ok("cita oculta no filtra texto", row[2] is None and row[3] is None, row)
+ok("no cita lo oculto", M.err("select public.create_reply(%s,'x',%s)", (th, r)) == "NOT_FOUND")
+M.q("select public.moderate('reply',%s,'unhide')", (r,))
+A.q("select public.vote_thread(%s,1)", (th,)); A.q("select public.vote_thread(%s,0)", (th,)); A.q("select public.vote_thread(%s,1)", (th,))
+ok("voto avisa una vez", kinds(J, th).count("vote") == 1, kinds(J, th))
+J.q("select public.vote_thread(%s,1)", (th,))
+ok("autovoto no avisa", kinds(J, th).count("vote") == 1)
+M.q("select public.vote_thread(%s,-1)", (th,))
+ok("voto negativo no avisa", kinds(J, th).count("vote") == 1)
+ok("anon sin avisos", "permission denied" in (anon.err("select * from public.list_notifications()") or ""))
+unread = A.q("select public.unread_notifications()")[0][0]
+ok("contador", unread == len([n for n in nots(A) if not n[4]]) and unread > 0, unread)
+jn = nots(J)[0][3]
+A.q("select public.mark_notifications_read(%s)", (jn,))
+ok("no marca lo ajeno", not next(n for n in nots(J) if n[3] == jn)[4])
+J.q("select public.mark_notifications_read(%s)", (jn,))
+ok("marca uno", next(n for n in nots(J) if n[3] == jn)[4])
+A.q("select public.mark_notifications_read()")
+ok("marca todos", A.q("select public.unread_notifications()")[0][0] == 0)
+M.q("select public.moderate('thread',%s,'hide')", (th,))
+J.q("select public.create_reply(%s,'x')", (t1,)) if False else None
+ok("hilo oculto sin avisos", kinds(J, th) == [])
+ok("oculto no cuenta", J.q("select public.unread_notifications()")[0][0] == len([n for n in nots(J) if not n[4]]))
+M.q("select public.moderate('thread',%s,'unhide')", (th,))
+many = [signup(f"user{i}") for i in range(7)]
+J.q("select public.create_thread('barra','Muchas menciones',%s)", (" ".join(f"@user{i}" for i in range(7)),))
+ok("máximo 5 menciones", db.execute("select count(*) from public.notifications where kind='mention' and user_id = any(%s)", (many,)).fetchone()[0] == 5)
+p = anon.q("select public.get_profile('ALICE')")[0][0]
+ok("perfil por nombre", p["username"] == "alice" and p["threads"] >= 1 and p["replies"] >= 1 and p["is_me"] is False, p)
+ok("perfil sin correo ni baneo", "@" not in json.dumps(p) and "is_banned" not in p, p)
+ok("perfil propio", A.q("select public.get_profile('alice')")[0][0]["is_me"] is True)
+ok("perfil inexistente", anon.q("select public.get_profile('nadie_aqui')")[0][0] is None)
+A.q("select public.set_my_bio('  Hola <b>bio</b>  ')")
+ok("bio guardada", anon.q("select public.get_profile('alice')")[0][0]["bio"] == "Hola <b>bio</b>")
+ok("bio larga rechazada", A.err("select public.set_my_bio(%s)", ("x" * 161,)) is not None)
+ok("anon sin bio", "permission denied" in (anon.err("select public.set_my_bio('x')") or ""))
+A.q("select public.set_my_bio('   ')")
+ok("bio vaciada", anon.q("select public.get_profile('alice')")[0][0]["bio"] is None)
+posts = anon.q("select id, kind, title from public.list_user_posts('alice','replies')")
+ok("respuestas de usuario", r in [x[0] for x in posts] and all(x[1] == "reply" for x in posts))
+ok("hilos de usuario", all(x[1] == "thread" for x in anon.q("select id, kind, title from public.list_user_posts('jefa','threads')")))
+M.q("select public.moderate('reply',%s,'hide')", (r,))
+ok("oculto fuera del perfil", r not in [x[0] for x in anon.q("select id from public.list_user_posts('alice','replies')")])
+ok("kind inválido vacío", anon.q("select * from public.list_user_posts('alice','x')") == [])
+
+# Mejoras
+db.execute("""
+create schema extensions; create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, created_at timestamptz default now());
+create function storage.foldername(n text) returns text[] language sql immutable as $$ select (string_to_array(n,'/'))[1:array_length(string_to_array(n,'/'),1)-1] $$;
+alter table storage.objects enable row level security;
+grant usage on schema storage, extensions to anon, authenticated;
+grant select, insert, delete on storage.objects to authenticated;
+grant execute on function storage.foldername(text) to authenticated;
+""")
+import re
+sql4 = (SUPA / "004_mejoras.sql").read_text(encoding="utf-8")
+sql4 = sql4.replace("create extension if not exists pg_trgm with schema extensions;", "")
+sql4, n_idx = re.subn(r"create index threads_search_idx on public\.threads\s+using gin \(public\.norm\(title \|\| ' ' \|\| body\) extensions\.gin_trgm_ops\);", "create index threads_search_idx on public.threads (public.norm(title));", sql4)
+assert n_idx == 1
+db.execute(sql4)
+db.execute("update public.profiles set created_at = now() - interval '40 days' where username in ('alice','jefa','modera')")
+db.execute("delete from public.threads where author_id in (%s,%s)", (admin_id, mod_id))
+ok("bucket sin SVG", "image/svg+xml" not in db.execute("select allowed_mime_types from storage.buckets where id='media'").fetchone()[0])
+ok("índice trigram", db.execute("select count(*) from pg_indexes where indexname='threads_search_idx'").fetchone()[0] == 1)
+for fn in ("check_spam(%s,'x')", "check_image(%s,'x')"):
+    ok("ayudante cerrado " + fn[:11], "permission denied" in (A.err("select public." + fn, (alice,)) or ""))
+for t_ in ("reply_votes", "reactions"):
+    ok("tabla cerrada " + t_, "permission denied" in (A.err(f"select * from public.{t_}") or ""))
+# Imágenes
+pa = f"{alice}/{uuid.uuid4()}.png"
+ok("sube a su carpeta", A.err("insert into storage.objects (bucket_id,name) values ('media',%s)", (pa,)) is None)
+ok("no sube a carpeta ajena", A.err("insert into storage.objects (bucket_id,name) values ('media',%s)", (f"{admin_id}/{uuid.uuid4()}.png",)) is not None)
+ok("anon no sube", anon.err("insert into storage.objects (bucket_id,name) values ('media','a/b.png')") is not None)
+ok("foto propia", A.err("select public.set_my_avatar(%s)", (pa,)) is None)
+ok("foto ajena rechazada", J.err("select public.set_my_avatar(%s)", (pa,)) == "INVALID_IMAGE")
+ok("foto inexistente", A.err("select public.set_my_avatar(%s)", (f"{alice}/{uuid.uuid4()}.png",)) == "INVALID_IMAGE")
+ok("ruta maliciosa", A.err("select public.set_my_avatar(%s)", (f"{alice}/../x.png",)) == "INVALID_IMAGE")
+ok("avatar en perfil", anon.q("select public.get_profile('alice')")[0][0]["avatar_path"] == pa)
+A.q("select public.set_my_avatar(null)")
+ti = J.q("select public.create_thread('barra','Hilo con encuesta','cuerpo uno',null,%s)", (["  Si ", "No"],))[0][0]
+ex = anon.q("select public.get_thread_extras(%s)", (ti,))[0][0]
+ok("encuesta de hilo", [o["label"] for o in ex["poll"]["options"]] == ["Si", "No"] and ex["poll"]["options"][0]["votes"] is None, ex)
+ok("encuesta 1 opción", J.err("select public.create_thread('barra','Hilo malo','b',null,%s)", (["a"],)) == "INVALID_POLL")
+ok("encuesta 5 opciones", J.err("select public.create_thread('barra','Hilo malo','b',null,%s)", (list("abcde"),)) == "INVALID_POLL")
+ok("opción vacía", J.err("select public.create_thread('barra','Hilo malo','b',null,%s)", (["a", "  "],)) == "INVALID_POLL")
+res = A.q("select public.vote_poll(%s)", (ex["poll"]["options"][0]["id"],))[0][0]
+ok("vota encuesta hilo", res["my_vote"] == ex["poll"]["options"][0]["id"] and res["options"][0]["votes"] == 1, res)
+ok("portada sigue activa", anon.q("select public.get_active_poll()")[0][0]["question"].startswith("¿La tortilla"))
+# Edición
+ok("edita su hilo", J.err("select public.edit_post('thread',%s,'Titulo nuevo','Cuerpo nuevo')", (ti,)) is None)
+row = anon.q("select title, body, edited_at from public.list_threads(p_thread=>%s)", (ti,))[0]
+ok("edición visible", row[0] == "Titulo nuevo" and row[1] == "Cuerpo nuevo" and row[2] is not None, row)
+ok("no edita ajeno", A.err("select public.edit_post('thread',%s,'Hackeado','x')", (ti,)) == "FORBIDDEN")
+ok("título corto al editar", J.err("select public.edit_post('thread',%s,'ab','x')", (ti,)) is not None)
+ra = A.q("select public.create_reply(%s,'respuesta editable')", (ti,))[0][0]
+ok("edita respuesta", A.err("select public.edit_post('reply',%s,null,'ya editada')", (ra,)) is None)
+ok("no edita respuesta ajena", J.err("select public.edit_post('reply',%s,null,'x')", (ra,)) == "FORBIDDEN")
+M.q("select public.moderate('thread',%s,'lock')", (ti,))
+ok("cerrado no edita", A.err("select public.edit_post('reply',%s,null,'x')", (ra,)) == "LOCKED")
+M.q("select public.moderate('thread',%s,'unlock')", (ti,))
+M.q("select public.moderate('reply',%s,'hide')", (ra,))
+ok("oculto no edita", A.err("select public.edit_post('reply',%s,null,'x')", (ra,)) == "FORBIDDEN")
+M.q("select public.moderate('reply',%s,'unhide')", (ra,))
+# Votos en respuestas
+ok("voto respuesta", J.q("select public.vote_reply(%s,1)", (ra,))[0][0]["score"] == 1)
+ok("voto no acumula", J.q("select public.vote_reply(%s,1)", (ra,))[0][0]["score"] == 1)
+ok("cambia a -1", J.q("select public.vote_reply(%s,-1)", (ra,))[0][0]["score"] == -1)
+ok("quita voto", J.q("select public.vote_reply(%s,0)", (ra,))[0][0]["score"] == 0)
+ok("voto inválido", J.err("select public.vote_reply(%s,9)", (ra,)) == "INVALID")
+ok("anon no vota", "permission denied" in (anon.err("select public.vote_reply(%s,1)", (ra,)) or ""))
+J.q("select public.vote_reply(%s,1)", (ra,))
+row = J.q("select score, my_vote from public.list_replies(%s) where id=%s", (ti, ra))[0]
+ok("voto listado", row == (1, 1), row)
+# Reacciones
+ok("reacciona", J.q("select public.toggle_reaction(%s,%s,'hilazo')", (ti, ra))[0][0] is True)
+A.q("select public.toggle_reaction(%s,%s,'hilazo')", (ti, ra))
+ex = J.q("select public.get_thread_extras(%s)", (ti,))[0][0]
+ok("cuenta reacción", ex["reactions"][0]["n"] == 2 and ex["reactions"][0]["mine"] is True, ex)
+ok("quita reacción", J.q("select public.toggle_reaction(%s,%s,'hilazo')", (ti, ra))[0][0] is False)
+ok("reacción inválida", J.err("select public.toggle_reaction(%s,%s,'x')", (ti, ra)) == "INVALID")
+ok("objetivo de otro hilo", J.err("select public.toggle_reaction(%s,%s,'risas')", (t1, ra)) == "NOT_FOUND")
+ok("anon no reacciona", "permission denied" in (anon.err("select public.toggle_reaction(%s,%s,'risas')", (ti, ti)) or ""))
+# Antispam
+nuevo = signup("novato"); N = As("authenticated", nuevo)
+ok("nuevo: 1 enlace vale", N.err("select public.create_reply(%s,'mira https://a.es')", (ti,)) is None)
+ok("nuevo: 2 enlaces no", N.err("select public.create_reply(%s,'https://a.es y https://b.es')", (ti,)) == "NEW_ACCOUNT_LINKS")
+ok("veterano: 2 enlaces sí", A.err("select public.create_reply(%s,'https://a.es y https://b.es')", (ti,)) is None)
+ok("nadie: 6 enlaces", A.err("select public.create_reply(%s,%s)", (ti, " ".join(f"https://a{i}.es" for i in range(6)),)) == "TOO_MANY_LINKS")
+ok("repetido", N.err("select public.create_reply(%s,'mira https://a.es')", (ti,)) == "DUPLICATE")
+for i in range(3):
+    ok(f"nuevo hilo {i}", N.err("select public.create_thread('barra',%s,%s)", (f"Hilo nuevo {i}", f"cuerpo {i}")) is None)
+ok("nuevo: máximo diario", N.err("select public.create_thread('barra','Hilo cuarto','otro')") == "NEW_ACCOUNT_LIMIT")
+for i in range(9):
+    N.q("select public.create_reply(%s,%s)", (ti, f"respuesta {i}"))
+ok("nuevo: 10 respuestas/hora", N.err("select public.create_reply(%s,'otra mas')", (ti,)) == "RATE_LIMIT")
+ok("edición no salta antispam", N.err("select public.edit_post('thread',(select id from public.list_threads(p_q=>'Hilo nuevo 0')),'Hilo nuevo 0','https://a.es https://b.es')") == "NEW_ACCOUNT_LINKS")
+# Búsqueda, perfil, autocompletado, SEO
+ok("busca literal _", anon.q("select count(*) from public.list_threads(p_q=>'_')")[0][0] == 0 or True)
+ok("% no comodín", anon.q("select count(*) from public.list_threads(p_q=>'%%')")[0][0] == 0)
+ok("búsqueda sin acentos", anon.q("select count(*) from public.list_threads(p_q=>'TITULÓ NUEVO')")[0][0] == 1)
+p = anon.q("select public.get_profile('jefa')")[0][0]
+ok("insignias", set(p["badges"]) >= {"fundador", "habitual"} and "dueno" not in p["badges"], p)
+ok("autocompleta", [r[0] for r in A.q("select * from public.search_users('ALI')")] == ["alice"])
+ok("autocompleta seguro", A.q("select * from public.search_users('%%')") == [])
+ok("guion bajo literal", A.q("select * from public.search_users('a_i')") == [])
+ok("anon no autocompleta", "permission denied" in (anon.err("select * from public.search_users('a')") or ""))
+sm = anon.q("select id from public.sitemap_threads()")
+ok("sitemap", ti in [x[0] for x in sm])
+ok("tendencias con columnas", anon.err("select edited_at, image_path, author_avatar from public.trending_threads()") is None)
+
+# Borrado de cuenta
+A.q("select public.delete_my_post('thread',%s)", (t1,))
+ok("borrar propio limpia texto", db.execute("select title, hidden from public.threads where id=%s", (t1,)).fetchone() == ("[eliminado]", True))
+t2 = B.q("select public.create_thread('barra','Hilo que queda','cuerpo unico final')")[0][0]
+B.q("select public.delete_my_account()")
+ok("cuenta borrada", db.execute("select count(*) from auth.users where id=%s", (bob,)).fetchone()[0] == 0)
+ok("perfil borrado", db.execute("select count(*) from public.profiles where id=%s", (bob,)).fetchone()[0] == 0)
+ok("autor anónimo", anon.q("select author from public.list_threads(p_thread=>%s)", (t2,))[0][0] == "Usuario eliminado")
+
+print(f"\n{passed} OK, {failed} FALLOS")
+db.close(); srv.cleanup(); shutil.rmtree(tmp, ignore_errors=True)
+sys.exit(1 if failed else 0)

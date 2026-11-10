@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tendencias · Foropayos</title>
+  <meta name="description" content="Las publicaciones y los temas que más se están moviendo en Foropayos.">
+  <meta name="theme-color" content="#F2694E">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script src="js/theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="forum.css">
+  <link rel="stylesheet" href="tendencias.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="brand" href="index.html" aria-label="Foropayos, inicio">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <path class="bm-fill" d="M6 4h28a4 4 0 0 1 4 4v19a4 4 0 0 1-4 4H19l-9 7v-7H6a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"/>
+          <circle cx="14" cy="14" r="2.5"/><circle cx="26" cy="14" r="2.5"/>
+          <path class="bm-smile" d="M12 21c4 4 12 4 16 0"/>
+        </svg>
+        <span>Foropayos</span>
+      </a>
+      <div class="top-actions">
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="Cambiar entre tema claro y oscuro">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </button>
+        <a class="btn btn-ghost" href="index.html">Portada</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap trends">
+    <header class="trends-head">
+      <div>
+        <p class="eyebrow"><span class="live-dot"></span>En directo desde la mesa</p>
+        <h1>Lo que está <em>ardiendo.</em></h1>
+      </div>
+      <div class="tabs" role="group" aria-label="Periodo">
+        <button type="button" data-hours="24" aria-pressed="false">24 h</button>
+        <button type="button" data-hours="168" aria-pressed="true">7 días</button>
+        <button type="button" data-hours="720" aria-pressed="false">30 días</button>
+      </div>
+    </header>
+
+    <div class="trends-grid">
+      <section class="timeline" aria-label="Publicaciones en tendencia">
+        <div class="mode-tabs" role="group" aria-label="Ordenar publicaciones">
+          <button type="button" data-mode="trend" aria-pressed="true">Tendencia</button>
+          <button type="button" data-mode="replies" aria-pressed="false">Más comentadas</button>
+          <button type="button" data-mode="votes" aria-pressed="false">Más votadas</button>
+          <button type="button" data-mode="recent" aria-pressed="false">Recientes</button>
+        </div>
+        <div class="tag-bar" id="tagBar" hidden>
+          <strong id="tagName"></strong>
+          <button class="link-btn" id="clearTag" type="button">Quitar filtro</button>
+        </div>
+        <div id="posts"></div>
+        <div class="more-wrap"><button class="btn btn-ghost" id="more" type="button" hidden>Cargar más</button></div>
+      </section>
+
+      <section class="panel trend-topics" aria-labelledby="topics-title">
+        <h2 id="topics-title">Temas del momento</h2>
+        <ol id="topics"></ol>
+      </section>
+
+      <section class="panel trend-people" aria-labelledby="people-title">
+        <h2 id="people-title">En racha</h2>
+        <ol class="leaders" id="leaders"></ol>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/shared.js"></script>
+  <script src="js/notifs.js"></script>
+  <script src="js/tendencias.js"></script>
+</body>
+</html>

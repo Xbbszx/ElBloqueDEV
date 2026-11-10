@@ -1,0 +1,7 @@
+.env
+.env.*
+.netlify/
+.claude/settings.local.json
+.venv/
+__pycache__/
+tests/ui/.site/

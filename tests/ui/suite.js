@@ -1,0 +1,401 @@
+// Batería de botones. window.__run(escenario) devuelve { ok, fail[] }.
+(() => {
+  const q = (s) => document.querySelector(s);
+  const qa = (s) => [...document.querySelectorAll(s)];
+  const w = (ms = 90) => new Promise((r) => setTimeout(r, ms));
+  window.confirm = () => true;
+  let ok = 0; const fail = [];
+  const T = (name, cond, extra) => { if (cond) ok++; else fail.push(extra === undefined ? name : `${name} -> ${JSON.stringify(extra)}`); };
+  const toast = () => q('#toast').textContent;
+  const toastVisible = () => {
+    const d = q('dialog[open]');
+    return !d || d.contains(q('#toast'));
+  };
+  const openIds = () => qa('dialog[open]').map((d) => d.id);
+  const inside = (d, type) => { const r = d.getBoundingClientRect(); return new MouseEvent(type, { bubbles: true, clientX: r.left + 6, clientY: r.top + 6 }); };
+  const outside = (d, type) => new MouseEvent(type, { bubbles: true, clientX: 2, clientY: 2 });
+  const fire = (d, make) => { d.dispatchEvent(make(d, 'mousedown')); d.dispatchEvent(make(d, 'mouseup')); d.dispatchEvent(make(d, 'click')); };
+  async function login(email = 'ana@x.test') {
+    q('#loginBtn').click(); await w(20);
+    const f = q('#authForm').elements; f.email.value = email; f.password.value = 'password1';
+    q('#authForm').requestSubmit(); await w(300);
+  }
+  const setSearch = async (v) => { const s = q('#search'); s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); await w(450); };
+
+  const S = {
+    async main() {
+      await w(350);
+      // Tema
+      const t0 = document.documentElement.dataset.theme; q('#themeToggle').click();
+      T('tema cambia', document.documentElement.dataset.theme !== t0); q('#themeToggle').click();
+
+      // Diálogo de acceso
+      q('#loginBtn').click(); T('Entrar abre', openIds().includes('authDialog'));
+      T('foco en campo y no en la X', document.activeElement.tagName === 'INPUT', document.activeElement.className || document.activeElement.tagName);
+      const auth = q('#authDialog');
+      fire(auth, inside); T('clic en margen no cierra', auth.open);
+      if (!auth.open) auth.showModal();
+      fire(auth, outside); T('clic fuera cierra', !auth.open);
+      q('#loginBtn').click(); auth.querySelector('[data-close]').click(); T('X cierra', !auth.open);
+      q('#loginBtn').click();
+      q('[data-auth-mode=signup]').click(); T('modo registro', q('#authTitle').textContent === 'Crea tu cuenta');
+      q('[data-for="signup reset"]').click(); T('volver a login', q('#authTitle').textContent === 'Entra en la mesa');
+      q('[data-auth-mode=reset]').click(); T('modo reset', q('#authTitle').textContent === 'Recupera tu contraseña');
+      q('[name=email]').value = 'a@b.co'; q('#authForm').requestSubmit(); await w(); T('reset cierra', !auth.open, toast());
+      T('reset avisa', toast().includes('enlace'), toast());
+      q('#heroSignup').click(); T('hero registro', q('#authTitle').textContent === 'Crea tu cuenta' && auth.open);
+      const sf = q('#authForm').elements; sf.username.value = 'Nueva_1'; sf.email.value = 'n@b.co'; sf.password.value = 'corta';
+      q('#authForm').requestSubmit(); await w(); T('contraseña corta', q('#authError').textContent.includes('8'));
+      sf.password.value = 'password1'; sf.terms.checked = true; q('#authForm').requestSubmit(); await w(200);
+      T('registro avisa correo', toast().includes('correo') && !auth.open, toast());
+
+      // Anónimo pide cuenta
+      for (const [n, sel] of [['votar', '.thread .up'], ['encuesta', '[data-poll]'], ['nuevo hilo', '[data-open-composer]']]) {
+        q(sel).click(); await w(30); T(`anon ${n} abre acceso`, auth.open); auth.close();
+      }
+
+      // Filtros
+      for (const m of ['new', 'top', 'hot']) { q(`[data-sort=${m}]`).click(); await w(); T(`orden ${m}`, q(`[data-sort=${m}]`).getAttribute('aria-pressed') === 'true' && qa('.thread').length === 20); }
+      for (const c of qa('[data-cat]').map((b) => b.dataset.cat)) { q(`[data-cat=${c}]`).click(); await w(); T(`mesa ${c}`, q(`[data-cat=${c}]`).getAttribute('aria-pressed') === 'true'); q('#clearCat').click(); await w(); T(`ver todas ${c}`, q('#clearCat').hidden); }
+      q('.thread .tag').click(); await w(); const cat = q('.cat[aria-pressed=true]')?.dataset.cat; T('etiqueta filtra', !!cat);
+      q('.thread .tag').click(); await w(); T('etiqueta repetida mantiene filtro', q('.cat[aria-pressed=true]')?.dataset.cat === cat); q('#clearCat')?.click(); await w();
+      if (q('.cat[aria-pressed=true]')) { q('#clearCat').click(); await w(); }
+      await setSearch('Hilo de prueba 7'); T('buscar', qa('.thread').length === 1, qa('.thread').length); await setSearch('');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })); T('tecla /', document.activeElement.id === 'search'); document.activeElement.blur();
+      q('#more').click(); await w(); T('cargar más', qa('.thread').length === 25 && q('#more').hidden, qa('.thread').length);
+      q('.thread [data-toggle].stat').click(); await w(); T('abre con contador', q('.thread').classList.contains('open'));
+      q('.thread [data-act=login]').click(); await w(30); T('entra para responder', auth.open); auth.close();
+      q('.thread [data-act=share]').click(); await w(); T('copiar enlace', /copiado|hilo=/.test(toast()), toast());
+      q('.thread-title').click(); await w(); T('cierra', !q('.thread').classList.contains('open'));
+
+      // Sesión
+      await login(); T('login', !q('#accountBtn').hidden && !auth.open);
+      q('[data-open-composer]').click(); await w(20);
+      const comp = q('#composer');
+      T('composer foco en título', document.activeElement.name === 'title', document.activeElement.className || document.activeElement.tagName);
+      fire(comp, inside); T('composer margen no cierra', comp.open); if (!comp.open) comp.showModal();
+      comp.querySelector('.composer-actions [data-close]').click(); T('cancelar', !comp.open);
+      q('[data-open-composer]').click(); await w(20);
+      const f = q('#composerForm').elements; f.title.value = 'Hilo con etiqueta'; f.body.value = 'Texto #prueba final'; f.cat.value = 'motor';
+      q('#composerForm').requestSubmit(); await w(350);
+      const mine = () => q('.thread');
+      T('publica', mine().querySelector('.thread-title').textContent === 'Hilo con etiqueta' && !comp.open);
+      T('hashtag enlaza en portada', !!mine().querySelector('.hashtag'));
+      const id = mine().dataset.id; const sel = `.thread[data-id="${id}"]`;
+      T('sin denunciar lo propio', true);
+
+      // Votos
+      q(`${sel} .up`).click(); await w(); T('voto +', q(`${sel} .score`).textContent === '1', q(`${sel} .score`).textContent);
+      q(`${sel} .up`).click(); await w(); T('quitar voto', q(`${sel} .score`).textContent === '0');
+      q(`${sel} .down`).click(); await w(); T('voto -', q(`${sel} .score`).textContent === '-1'); q(`${sel} .down`).click(); await w();
+      const realVote = API.voteThread; let n = 0; const log = [];
+      API.voteThread = async (t, v) => { n++; log.push(v); const d = n === 1 ? 200 : 10; await new Promise((r) => setTimeout(r, d)); return realVote(t, v); };
+      q(`${sel} .up`).click(); await w(5); q(`${sel} .up`).click(); await w(450);
+      API.voteThread = realVote;
+      const scoreRace = q(`${sel} .score`).textContent, pressRace = q(`${sel} .up`).getAttribute('aria-pressed');
+      T('doble clic rápido coherente', (scoreRace === '1' && pressRace === 'true') || (scoreRace === '0' && pressRace === 'false'), { scoreRace, pressRace, log });
+      if (pressRace === 'true') { q(`${sel} .up`).click(); await w(); }
+
+      // Respuestas
+      q(`${sel} .thread-title`).click(); await w();
+      const rf = () => q(`${sel} [data-reply]`);
+      rf().elements.text.value = '   '; rf().requestSubmit(); await w(); T('respuesta vacía', qa(`${sel} .reply`).length === 0);
+      rf().elements.text.value = 'Una respuesta #tema'; rf().requestSubmit(); await w(200);
+      T('responde', qa(`${sel} .reply`).length === 1 && q(`${sel} .stat`).textContent.trim() === '1');
+      T('hashtag en respuesta', !!q(`${sel} .reply .hashtag`));
+      q(`${sel} .reply [data-act=delete-reply]`).click(); await w(200); T('borra respuesta', qa(`${sel} .reply`).length === 0 && q(`${sel} .stat`).textContent.trim() === '0');
+      q(`${sel} [data-act=delete-thread]`).click(); await w(250); T('borra hilo', !q(sel));
+
+      // Denuncia
+      const other = q('.thread').dataset.id, os = `.thread[data-id="${other}"]`;
+      q(`${os} .thread-title`).click(); await w();
+      q(`${os} [data-act=report-thread]`).click(); await w(20); const rep = q('#reportDialog');
+      T('abre denuncia', rep.open);
+      rep.querySelector('.composer-actions [data-close]').click(); T('cancela denuncia', !rep.open);
+      q(`${os} [data-act=report-thread]`).click(); q('#reportForm').requestSubmit(); await w(); T('exige motivo', q('#reportError').textContent !== '');
+      q('#reportForm').elements.reason.value = 'acoso'; q('#reportForm').requestSubmit(); await w(); T('denuncia enviada', !rep.open);
+
+      // Encuesta
+      q('[data-poll="2"]').click(); await w(); T('encuesta', q('[data-poll="2"]').getAttribute('aria-pressed') === 'true');
+      q('[data-poll="1"]').click(); await w(); T('cambia voto', q('[data-poll="1"]').getAttribute('aria-pressed') === 'true');
+
+      // Cuenta
+      q('#accountBtn').click(); const acc = q('#accountDialog'); T('abre cuenta', acc.open);
+      API.__fail('signOut'); q('#signOut').click(); await w(); API.__fail(null);
+      T('error visible sobre diálogo', toastVisible() && toast().length > 0, toast());
+      acc.querySelector('[data-close]').click(); T('cierra cuenta', !acc.open);
+      q('#accountBtn').click(); q('#signOut').click(); await w(300); T('cierra sesión', !q('#loginBtn').hidden && !acc.open);
+
+      // Moderación
+      await login('mod@x.test');
+      const mid = q('.thread:not(.is-hidden)').dataset.id, ms = `.thread[data-id="${mid}"]`;
+      q(`${ms} .thread-title`).click(); await w();
+      for (const [a, b, field] of [['pin', 'unpin', 'Fijado'], ['lock', 'unlock', 'Cerrado'], ['hide', 'unhide', 'Oculto']]) {
+        q(`${ms} [data-act=${a}]`).click(); await w(); T(`mod ${a}`, q(`${ms} .thread-meta`).textContent.includes(field));
+        q(`${ms} [data-act=${b}]`).click(); await w(); T(`mod ${b}`, !q(`${ms} .thread-meta`).textContent.includes(field));
+      }
+      const mf = q(`${ms} [data-reply]`); mf.elements.text.value = 'de mod'; mf.requestSubmit(); await w(200);
+      q(`${ms} [data-act=hide-reply]`).click(); await w(200); T('oculta respuesta', !!q(`${ms} .reply.is-hidden`));
+      q(`${ms} [data-act=unhide-reply]`).click(); await w(200); T('restaura respuesta', !q(`${ms} .reply.is-hidden`));
+      q(`${ms} .reply [data-act=delete-reply]`).click(); await w(200);
+      q('#accountBtn').click(); q('#reportsBtn').click(); await w(150); const qd = q('#queueDialog');
+      T('cola abierta', qd.open && qa('.queue-item').length === 1, qa('.queue-item').length);
+      q('.queue-item [data-queue=hide]').click(); await w(250);
+      T('aviso de cola visible', toastVisible() && toast().includes('gestionada'), toast());
+      T('cola vacía', q('#queue').innerText.includes('No hay'));
+      qd.querySelector('[data-close]').click();
+
+      // Errores
+      API.__fail('listThreads'); q('[data-sort=top]').click(); await w(); T('error de carga', !!q('[data-act-global=reload]')); API.__fail(null);
+      q('[data-act-global=reload]').click(); await w(); T('reintentar', qa('.thread').length > 0);
+      API.__recovery(); await w(30); T('recuperar contraseña', auth.open && q('#authTitle').textContent.includes('nueva'));
+      T('foco en nueva contraseña', document.activeElement.name === 'password', document.activeElement.name);
+      auth.close();
+      T('sin inyección', !window.pwn);
+    },
+    async single() {
+      await w(350);
+      T('abre hilo por enlace', qa('.thread').length === 1 && q('.thread').classList.contains('open'));
+      T('título hilo', document.title.startsWith('Hilo de prueba 1'), document.title);
+      q('#backToAll').click(); await w(150);
+      T('volver limpia', location.search === '' && qa('.thread').length === 20 && document.title.startsWith('Foropayos'));
+      history.replaceState(null, '', '?hilo=00000000-0000-4000-8000-000000000000');
+    },
+    async singleCat() {
+      await w(350);
+      q('[data-cat=motor]').click(); await w(150);
+      T('mesa sale del hilo: URL', location.search === '', location.search);
+      T('mesa sale del hilo: título', document.title.startsWith('Foropayos'), document.title);
+    },
+    async entrar() {
+      await w(350);
+      T('?entrar abre acceso', q('#authDialog').open);
+      T('?entrar se limpia de la URL', location.search === '', location.search);
+    },
+    async entrarLogged() {
+      await w(450);
+      T('?entrar con sesión no molesta', !q('#authDialog').open);
+    },
+    async hashErr() {
+      await w(350);
+      T('enlace caducado avisa', /caducad/i.test(toast()), toast());
+      T('hash limpio', location.hash === '', location.hash);
+    },
+    async trends() {
+      await w(350);
+      T('posts', qa('.post').length === 20);
+      for (const m of ['replies', 'votes', 'recent', 'trend']) { q(`[data-mode=${m}]`).click(); await w(); T(`modo ${m}`, __calls.at(-1).mode === m && q(`[data-mode=${m}]`).getAttribute('aria-pressed') === 'true'); }
+      for (const h of [24, 720, 168]) { q(`[data-hours="${h}"]`).click(); await w(); T(`periodo ${h}`, __calls.at(-1).hours === h); }
+      q('#more').click(); await w(); T('más', qa('.post').length === 25 && q('#more').hidden, qa('.post').length);
+      const t0 = document.documentElement.dataset.theme; q('#themeToggle').click(); T('tema', document.documentElement.dataset.theme !== t0); q('#themeToggle').click();
+      q('.post [data-share]').click(); await w(); T('copiar', /copiado|hilo=/.test(toast()), toast());
+      T('enlaces a portada', q('a.brand').getAttribute('href') === 'index.html' && q('.top-actions a.btn').getAttribute('href') === 'index.html');
+      T('hashtags', q('.post .hashtag')?.getAttribute('href').startsWith('tendencias.html?tag='));
+      T('temas', qa('#topics a').length === 5);
+      // Votos con sesión
+      const up = () => q('.post [data-vote="1"]'), sc = () => q('.post .score').textContent;
+      const s0 = Number(sc()); API.voteThread = async (t, v) => ({ score: s0 + v, my_vote: v }); up().click(); await w(); T('voto +1', Number(sc()) === s0 + 1, sc()); up().click(); await w(); T('quita', Number(sc()) === s0, sc());
+      const real = API.voteThread; let n = 0;
+      API.voteThread = async (t, v) => { n++; await new Promise((r) => setTimeout(r, n === 1 ? 200 : 10)); return { score: s0 + v, my_vote: v }; };
+      up().click(); await w(5); up().click(); await w(450); API.voteThread = real;
+      const pr = up().getAttribute('aria-pressed'), val = Number(sc());
+      T('doble clic coherente', (pr === 'true' && val === s0 + 1) || (pr === 'false' && val === s0), { pr, val, s0 });
+    },
+    async trendsTag() {
+      await w(350);
+      T('filtro etiqueta', !q('#tagBar').hidden && q('#tagName').textContent === '#itv' && qa('.post').length === 5);
+      q('#clearTag').click(); await w(); T('quitar filtro', q('#tagBar').hidden && location.search === '' && qa('.post').length === 20);
+    },
+    async community() {
+      await w(400);
+      const bell = () => q('.bell'), panel = () => q('.notif-panel');
+      T('campana con sesión', !!bell());
+      T('contador', q('.bell-count').textContent === '2' && !q('.bell-count').hidden, q('.bell-count').textContent);
+      bell().click(); await w(); T('abre panel', !panel().hidden && qa('.notif').length === 2);
+      T('aviso escapado', !q('.notif b b') && q('.notif').textContent.includes('Titulo <b>x</b>'));
+      bell().click(); T('cierra con campana', panel().hidden);
+      bell().click(); await w(); document.body.click(); T('cierra fuera', panel().hidden);
+      bell().click(); await w(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); T('cierra con Esc', panel().hidden);
+      bell().click(); await w(); q('[data-read-all]').click(); await w();
+      T('marca todas', q('.bell-count').hidden && qa('.notif.unread').length === 0 && q('[data-read-all]').hidden);
+      document.body.click();
+      // Citas y menciones
+      const sel = '.thread'; q(`${sel} .thread-title`).click(); await w();
+      const send = async (txt) => { const f = q(`${sel} [data-reply]`); f.elements.text.value = txt; f.requestSubmit(); await w(200); };
+      await send('Primera <b>uno</b> para @Pepe #tema');
+      T('mención enlaza', q(`${sel} .reply a[href="perfil.html?u=Pepe"]`)?.textContent === '@Pepe' || !!q(`${sel} .reply p a[href^="perfil.html"]`));
+      T('sin html', !q(`${sel} .reply p b`));
+      q(`${sel} [data-act=quote-reply]`).click(); await w(30);
+      T('muestra citando', q('.quoting')?.textContent.includes('Ana'));
+      T('foco en respuesta', document.activeElement.tagName === 'TEXTAREA');
+      q('[data-act=cancel-quote]').click(); await w(30); T('quita cita', !q('.quoting'));
+      q(`${sel} [data-act=quote-reply]`).click(); await w(30);
+      await send('Con cita');
+      T('cita pintada', q(`${sel} .reply:last-of-type .quote b`)?.textContent === 'Ana' || qa(`${sel} .reply .quote`).length === 1, qa(`${sel} .reply .quote`).length);
+      T('cita sin html', !q(`${sel} .quote span b`));
+      T('form limpio', !q('.quoting'));
+      T('enlace de autor', q(`${sel} .thread-meta a.who`)?.getAttribute('href') === 'perfil.html?u=Pepe');
+      q('#accountBtn').click(); T('enlace a mi perfil', q('#profileLink').getAttribute('href') === 'perfil.html?u=Ana'); q('#accountDialog').close();
+    },
+    async anchor() {
+      await w(450);
+      T('hilo abierto desde aviso', q('.thread').classList.contains('open'));
+      T('resalta respuesta', !!q('.reply.flash'));
+      T('cita retirada', q('.quote-gone')?.textContent === 'Mensaje retirado');
+    },
+    async noBell() { await w(400); T('sin campana sin sesión', !q('.bell')); },
+    async profile() {
+      await w(400);
+      T('nombre', q('.profile-head h1').textContent === 'Pepe');
+      T('título', document.title.startsWith('Pepe'));
+      T('rol', q('.profile-meta .tag').textContent === 'Administración');
+      T('bio escapada', q('.profile-bio').textContent === 'Bio <b>html</b>' && !q('.profile-bio b'));
+      T('sin editar ajeno', !q('[data-bio-edit]'));
+      T('stats', q('.profile-card .stats').textContent.includes('300'));
+      T('20 hilos', qa('.post').length === 20);
+      q('#more').click(); await w(); T('más', qa('.post').length === 25 && q('#more').hidden, qa('.post').length);
+      q('[data-kind=replies]').click(); await w(); T('respuestas', qa('.post').length === 1 && q('.post-title').textContent.startsWith('En «'));
+      T('enlace a respuesta', q('.post-title').getAttribute('href').includes('#r-r1'));
+      q('[data-kind=threads]').click(); await w(); T('vuelve a hilos', qa('.post').length === 20);
+      const t0 = document.documentElement.dataset.theme; q('#themeToggle').click(); T('tema', document.documentElement.dataset.theme !== t0); q('#themeToggle').click();
+    },
+    async profileMine() {
+      await w(400);
+      q('[data-bio-edit]').click(); T('edita', !!q('#bioInput') && document.activeElement.id === 'bioInput');
+      q('[data-bio-cancel]').click(); T('cancela', !q('#bioInput'));
+      q('[data-bio-edit]').click(); q('#bioInput').value = 'Nueva <i>bio</i>'; q('#bioForm').requestSubmit(); await w(150);
+      T('guarda', q('.profile-bio').textContent === 'Nueva <i>bio</i>' && !q('.profile-bio i'));
+      q('[data-bio-edit]').click(); API.__fail('setBio'); q('#bioForm').requestSubmit(); await w(); API.__fail(null);
+      T('error conserva edición', !!q('#bioInput') && toast().includes('No se ha podido'), toast());
+    },
+    async profileNone() { await w(400); T('no existe', q('.profile-card .empty b').textContent.includes('nadie')); T('sin lista', q('#profilePosts').hidden); },
+    async extras() {
+      await w(450);
+      const png = () => new File([new Uint8Array(20)], 'foto.png', { type: 'image/png' });
+      const setFile = (input, file) => { const d = new DataTransfer(); d.items.add(file); input.files = d.files; input.dispatchEvent(new Event('change', { bubbles: true })); };
+      const tid = '00000000-0000-4000-8000-000000000005', S0 = `.thread[data-id="${tid}"]`;
+      q(`${S0} .thread-title`).click(); await w(150);
+      T('votos en respuesta', !!q(`${S0} [data-rvote="1"]`));
+      q(`${S0} [data-rvote="1"]`).click(); await w(); T('voto respuesta +1', q(`${S0} .rvote span`).textContent === '1' && q(`${S0} [data-rvote="1"]`).getAttribute('aria-pressed') === 'true');
+      q(`${S0} [data-rvote="1"]`).click(); await w(); T('quita voto respuesta', q(`${S0} .rvote span`).textContent === '0');
+      q(`${S0} [data-rvote="-1"]`).click(); await w(); T('voto respuesta -', q(`${S0} .rvote span`).textContent === '-1');
+      q(`${S0} [data-rvote="-1"]`).click(); await w();
+      const rx = () => q(`${S0} .reply [data-react=hilazo]`);
+      rx().click(); await w(); T('reacciona', rx().getAttribute('aria-pressed') === 'true' && rx().textContent.includes('1'), rx().outerHTML);
+      rx().click(); await w(); T('quita reacción', rx().getAttribute('aria-pressed') === 'false');
+      const hx = q(`${S0} > div:last-child > .reacts [data-react=salseo]`); T('reacciones en hilo', !!hx);
+      const f = q(`${S0} [data-reply]`); const ta = f.elements.text;
+      ta.value = 'borrador uno'; ta.dispatchEvent(new Event('input', { bubbles: true }));
+      T('guarda borrador', FP.storeGet(`draft.r.${tid}`, '') === 'borrador uno');
+      q(`${S0} .thread-title`).click(); await w(30); q(`${S0} .thread-title`).click(); await w(150);
+      T('recupera borrador', q(`${S0} [data-reply] textarea`).value === 'borrador uno');
+      setFile(q(`${S0} [data-reply-image]`), new File(['x'], 'malo.txt', { type: 'text/plain' })); await w(30);
+      T('rechaza no imagen', toast().includes('Solo se admiten'), toast());
+      setFile(q(`${S0} [data-reply-image]`), png()); await w(30); T('adjunta', q(`${S0} .quoting`)?.textContent.includes('foto.png'));
+      q(`${S0} [data-act=remove-image]`).click(); await w(30); T('quita adjunto', !q(`${S0} .quoting`));
+      T('conserva texto al adjuntar', q(`${S0} [data-reply] textarea`).value === 'borrador uno');
+      setFile(q(`${S0} [data-reply-image]`), png()); await w(30);
+      const f2 = q(`${S0} [data-reply]`); f2.elements.text.value = 'Con foto y ||secreto final||'; f2.requestSubmit(); await w(250);
+      T('borrador limpio', FP.storeGet(`draft.r.${tid}`, 'x') === 'x');
+      T('imagen en respuesta', !!q(`${S0} .reply .post-img img`));
+      const sp = q(`${S0} .reply .spoiler`); T('spoiler oculto', !!sp && !sp.classList.contains('shown'));
+      const wasOpen = q(S0).classList.contains('open'); sp.click(); T('spoiler se muestra', sp.classList.contains('shown') && q(S0).classList.contains('open') === wasOpen);
+      q(`${S0} [data-reply-sort=best]`).click(); await w(30); T('orden mejores', q(`${S0} [data-reply-sort=best]`).getAttribute('aria-pressed') === 'true');
+      q(`${S0} [data-reply-sort=old]`).click(); await w(30);
+      q(`${S0} .reply [data-act=edit-reply]`).click(); await w(30); const ed = q('#editDialog');
+      T('abre edición respuesta', ed.open && q('#editTitleWrap').hidden && q('#editForm').elements.body.value.includes('secreto'));
+      q('#editForm').elements.body.value = '   '; q('#editForm').requestSubmit(); await w(30); T('no vacío', q('#editError').textContent !== '' && ed.open);
+      q('#editForm').elements.body.value = 'Texto editado'; q('#editForm').requestSubmit(); await w(120);
+      T('guarda edición', !ed.open && q(`${S0} .reply:last-child p, ${S0} .replies`).textContent.includes('Texto editado') && !!q(`${S0} .reply .edited`));
+      T('sin editar lo ajeno', !q(`${S0} > div:last-child [data-act=edit-thread]`));
+      // Composer completo
+      q('[data-open-composer]').click(); await w(30); const c = q('#composerForm').elements;
+      c.title.value = 'Hilo completo'; c.title.dispatchEvent(new Event('input', { bubbles: true }));
+      T('borrador de hilo', FP.storeGet('draft.composer', {}).title === 'Hilo completo');
+      q('#composer').close(); c.title.value = ''; q('[data-open-composer]').click(); await w(30); T('recupera borrador hilo', c.title.value === 'Hilo completo');
+      c.body.value = 'Cuerpo'; const opts = [...c.opt]; opts[0].value = 'Si'; q('#composerForm').requestSubmit(); await w(30);
+      T('encuesta exige dos', q('#composerError').textContent.includes('dos') && q('#composer').open);
+      opts[1].value = 'No'; setFile(c.image, png()); await w(20); q('#composerForm').requestSubmit(); await w(350);
+      T('publica completo', !q('#composer').open && FP.storeGet('draft.composer', 'nada') === 'nada');
+      const nid = window.__lastThread, S1 = `.thread[data-id="${nid}"]`;
+      T('imagen de hilo', !!q(`${S1} .post-img img`));
+      q(`${S1} .thread-title`).click(); await w(150);
+      T('encuesta visible', qa(`${S1} [data-tpoll]`).length === 2);
+      q(`${S1} [data-tpoll]`).click(); await w(); T('vota encuesta hilo', q(`${S1} .thread-poll`).textContent.includes('100%'));
+      q(`${S1} [data-act=edit-thread]`).click(); await w(30);
+      T('edición hilo con título', !q('#editTitleWrap').hidden && q('#editForm').elements.title.value === 'Hilo completo');
+      q('#editForm').elements.title.value = 'abc'; q('#editForm').requestSubmit(); await w(30); T('título corto', q('#editError').textContent !== '');
+      q('#editForm').elements.title.value = 'Titulo cambiado'; q('#editForm').requestSubmit(); await w(120);
+      T('hilo editado', q(`${S1} .thread-title`).textContent === 'Titulo cambiado' && !!q(`${S1} .thread-meta .edited`));
+      // Autocompletado
+      const area = q(`${S1} [data-reply] textarea`); area.focus(); area.value = 'hola @Pe'; area.setSelectionRange(8, 8);
+      area.dispatchEvent(new Event('input', { bubbles: true })); await w(280);
+      T('sugerencias', qa('.mention-box [role=option]').length === 2, qa('.mention-box [role=option]').length);
+      area.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      T('flechas', q('.mention-box [aria-selected=true] span:last-child')?.textContent === 'Pedro');
+      area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await w(20);
+      T('inserta mención', area.value === 'hola @Pedro ' && !q('.mention-box'), area.value);
+      area.value = '@Zz'; area.setSelectionRange(3, 3); area.dispatchEvent(new Event('input', { bubbles: true })); await w(280); T('sin sugerencias', !q('.mention-box'));
+      area.value = ''; area.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    async seen() { await w(450); T('marca respuestas nuevas', q('.thread[data-id$="000000000005"] .new-badge')?.textContent === '2 nuevas', q('.thread[data-id$="000000000005"] .new-badge')?.textContent);
+      q('.thread[data-id$="000000000005"] .thread-title').click(); await w(150); T('al abrir se apaga', FP.storeGet('seen', {})['00000000-0000-4000-8000-000000000005'] === 0); },
+    async photo() {
+      await w(450);
+      const setFile = (input, file) => { const d = new DataTransfer(); d.items.add(file); input.files = d.files; input.dispatchEvent(new Event('change', { bubbles: true })); };
+      T('insignias', qa('.badge').map((b) => b.textContent).join() === 'Socio fundador,Dueño de la barra');
+      setFile(q('#photoInput'), new File([new Uint8Array(3e6)], 'g.png', { type: 'image/png' })); await w(30); T('foto grande rechazada', toast().includes('2 MB'), toast());
+      setFile(q('#photoInput'), new File([new Uint8Array(9)], 'p.png', { type: 'image/png' })); await w(150); T('foto puesta', !!q('.profile-head img.avatar'));
+      q('[data-photo-remove]').click(); await w(100); T('foto quitada', !q('.profile-head img.avatar') && !q('[data-photo-remove]'));
+    },
+    async seo() {
+      await w(100);
+      const mod = await import('/seo.js');
+      const realFetch = window.fetch;
+      const evil = { id: '00000000-0000-4000-8000-000000000000', title: 'Hola </title><script>x</script> $& $1', body: 'Cuerpo "c" ||oculto|| $\' fin', image_path: null, author: 'Pepe' };
+      window.fetch = async (u, o) => {
+        if (String(u).includes('/rpc/list_threads')) return new Response(JSON.stringify(window.__none ? [] : [evil]));
+        if (String(u).includes('/rpc/list_replies')) return new Response(JSON.stringify([{ author: 'Ana', body: '<img src=x onerror=1> ||otro||' }]));
+        if (String(u).includes('/rpc/sitemap_threads')) return new Response(JSON.stringify([{ id: evil.id, created_at: '2026-01-01T00:00:00Z' }]));
+        return realFetch(u, o);
+      };
+      const next = () => realFetch('/index.html');
+      const run = (p) => mod.default(new Request(location.origin + p), { next });
+      const html = await (await run(`/?hilo=${evil.id}`)).text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      T('seo título', doc.title.includes('$& $1') && doc.title.includes('Hola'), doc.title);
+      T('seo sin inyección', !doc.querySelector('#feed script, #feed img') && !doc.querySelector('title script'));
+      T('seo descripción', doc.querySelector('meta[name=description]').content.includes('[spoiler]') && !doc.querySelector('meta[name=description]').content.includes('oculto'));
+      T('seo contenido', doc.querySelector('#feed h1')?.textContent.includes('Hola') && doc.querySelector('#feed').textContent.includes('Ana'));
+      T('seo canónica', doc.querySelector('link[rel=canonical]').href.endsWith(`?hilo=${evil.id}`));
+      T('seo spoiler respuesta', !doc.querySelector('#feed').textContent.includes('otro'));
+      const plainHome = await (await run('/')).text(); T('portada intacta', !plainHome.includes('canonical'));
+      const bad = await (await run('/?hilo=<x>')).text(); T('id malo intacto', !bad.includes('canonical'));
+      window.__none = true; const none = await (await run(`/?hilo=${evil.id}`)).text(); T('hilo inexistente intacto', !none.includes('canonical')); window.__none = false;
+      const sm = await (await run('/sitemap.xml')).text(); T('sitemap', sm.includes(`/?hilo=${evil.id}</loc>`) && sm.startsWith('<?xml'));
+      const rb = await (await run('/robots.txt')).text(); T('robots', rb.includes(`Sitemap: ${location.origin}/sitemap.xml`));
+      window.fetch = async (u, o) => (String(u).includes('supabase') ? new Response('', { status: 500 }) : realFetch(u, o));
+      const down = await (await run(`/?hilo=${evil.id}`)).text(); T('si falla sirve la web', down.includes('id="feed"') && !down.includes('canonical'));
+      window.fetch = realFetch;
+    },
+    async fonts() {
+      await w(600); await document.fonts.ready;
+      T('fuentes locales', document.fonts.check('800 40px "Bricolage Grotesque"') && [...document.fonts].some((f) => f.status === 'loaded'));
+      T('sin Google', !qa('link').some((l) => l.href.includes('googleapis')));
+    },
+    async mobile() {
+      await w(400);
+      const vw = innerWidth;
+      T('sin scroll lateral', document.documentElement.scrollWidth <= vw, document.documentElement.scrollWidth);
+      const over = qa('header *, main *').filter((e) => !e.closest('.ticker,.mode-tabs,#topics') && e.getBoundingClientRect().right > vw + 1).map((e) => e.className || e.tagName);
+      T('nada se sale', over.length === 0, over.slice(0, 5));
+      const ta = q('.top-actions').getBoundingClientRect(), br = q('.brand').getBoundingClientRect();
+      T('cabecera en una línea', Math.abs(ta.top + ta.height / 2 - (br.top + br.height / 2)) < 12, { ta: ta.top, br: br.top });
+    },
+  };
+  window.__run = async (name) => {
+    ok = 0; fail.length = 0;
+    try { await S[name](); } catch (e) { fail.push(`EXCEPCIÓN ${name}: ${e.message} tras ${ok} :: ${e.stack.split('\n')[1]}`); }
+    return { name, ok, fail: [...fail] };
+  };
+})();

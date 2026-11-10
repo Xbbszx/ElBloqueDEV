@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Pruebas · Foropayos</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; background: #f6efe2; color: #1e1b16; }
+    button { font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 10px; border: 2px solid #1e1b16; background: #f2694e; cursor: pointer; }
+    #summary { font-size: 1.3rem; font-weight: 800; margin: 16px 0; }
+    li { margin: 4px 0; }
+    .ok { color: #1d7a45; } .ko { color: #b8331b; font-weight: 700; }
+    iframe { border: 2px solid #1e1b16; border-radius: 8px; margin-top: 16px; background: #fff; }
+  </style>
+</head>
+<body>
+  <h1>Batería de botones</h1>
+  <button id="run" type="button">Ejecutar todo</button>
+  <p id="summary" role="status"></p>
+  <ol id="results"></ol>
+  <iframe id="frame" title="Página bajo prueba" width="1280" height="800"></iframe>
+  <script src="runner.js"></script>
+</body>
+</html>
