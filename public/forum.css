@@ -227,6 +227,25 @@ body:not(.signed-in) #catChips { display: none; }
   .follow-btn { margin-left: 0; }
 }
 
+/* ---------- Pantallas táctiles: objetivos de al menos 44 px ---------- */
+@media (max-width: 720px), (pointer: coarse) {
+  .t-actions { gap: 0 4px; }
+  .t-actions .stat, .t-actions .vote button { min-width: 44px; min-height: 44px; justify-content: center; }
+  .t-actions .vote button { width: 44px; height: 44px; }
+  .rvote button { width: 44px; height: 44px; }
+  .react { min-height: 44px; padding: 0 14px; }
+  .act { min-height: 44px; padding: 0 6px; }
+  .acts { gap: 0 8px; }
+  .chip, .tabs button, .icon-btn { min-height: 44px; }
+  .icon-btn { width: 44px; }
+  .tag { padding: 6px 12px; }
+  .attach, .attach-sm { width: 46px; height: 46px; }
+  .quick-tools select { min-height: 44px; }
+  .reply-sort { gap: 4px; }
+  .link-btn { min-height: 44px; display: inline-flex; align-items: center; }
+}
+.install-btn { justify-self: start; margin-top: 12px; }
+
 /* Páginas legales y de error */
 .doc { width: min(760px, 100%); margin-inline: auto; padding: 56px 24px 88px; }
 .doc h1 { font-size: clamp(2.4rem, 7vw, 4rem); margin-bottom: 8px; }
@@ -248,7 +267,6 @@ body:not(.signed-in) #catChips { display: none; }
 @media (max-width: 420px) {
   .topbar-in { gap: 8px 4px; }
   .top-actions { gap: 4px; }
-  .top-actions .icon-btn { width: 34px; }
   .top-actions .btn { padding: 0 11px; }
   .top-actions .btn span { display: none; }
   .brand { font-size: 1.15rem; gap: 6px; }

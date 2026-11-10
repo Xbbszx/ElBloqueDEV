@@ -179,7 +179,7 @@
     const problem = imageError(file);
     if (problem) { toast(problem); e.target.value = ''; return; }
     try {
-      await savePhoto(await API.upload(file));
+      await savePhoto(await FP.upload(file));
     } catch (x) { toast('No se ha podido subir la foto.'); }
   });
 

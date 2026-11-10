@@ -54,6 +54,7 @@
     if (/captcha/i.test(msg)) return 'Completa la verificación e inténtalo de nuevo.';
     if (/row-level security|violates/i.test(msg)) return 'Has subido demasiadas imágenes. Espera un rato.';
     if (/exceeded|too large|mime/i.test(msg)) return 'Esa imagen no es válida o pasa de 2 MB.';
+    if (/^(Solo se admiten|Los GIF|Esa imagen)/.test(msg)) return msg;
     if (/password/i.test(msg)) return 'Esa contraseña no es válida. Prueba con otra más larga y difícil de adivinar.';
     if (/email address|invalid format/i.test(msg)) return 'Ese correo no parece válido.';
     return 'Algo ha fallado. Inténtalo de nuevo.';
@@ -874,7 +875,7 @@
 
   /* ---------- Publicar ---------- */
   async function publish({ title, body, cat, file, options }) {
-    const image = file ? await API.upload(file) : null;
+    const image = file ? await FP.upload(file) : null;
     await API.createThread(cat, title, body, image, options);
     state.cat = null; state.q = ''; state.sort = 'new'; state.feed = 'all';
     dropSingle();
@@ -1072,7 +1073,7 @@
     const id = form.closest('.thread').dataset.id;
     busy($('button', form), async () => {
       try {
-        const image = state.pendingImg[id] ? await API.upload(state.pendingImg[id]) : null;
+        const image = state.pendingImg[id] ? await FP.upload(state.pendingImg[id]) : null;
         await API.createReply(id, body, state.quoting[id]?.id, image);
         delete state.quoting[id];
         delete state.pendingImg[id];

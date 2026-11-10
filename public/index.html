@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Foropayos · Pasa, siéntate y opina</title>
   <meta name="description" content="Foropayos es la mesa grande de internet: videojuegos, motor, cocina, cine y todo lo que se te ocurra debatir.">
   <meta name="theme-color" content="#F2694E">
@@ -10,6 +10,12 @@
   <meta property="og:site_name" content="Foropayos">
   <meta property="og:title" content="Foropayos · Pasa, siéntate y opina">
   <meta property="og:description" content="La mesa grande de internet: videojuegos, motor, cocina, cine y todo lo que se te ocurra debatir.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Foropayos">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script src="js/theme.js"></script>
   <link rel="stylesheet" href="styles.css">
@@ -164,6 +170,7 @@
     <div class="wrap footer-in">
       <p class="footer-mark">Foropayos</p>
       <p>Hecho con cariño y demasiado café.</p>
+      <button class="btn btn-ghost install-btn" id="installBtn" type="button" hidden>Instalar Foropayos en este dispositivo</button>
       <nav class="footer-links" aria-label="Información legal">
         <a href="condiciones.html">Condiciones y normas</a>
         <a href="privacidad.html">Privacidad y cookies</a>

@@ -34,4 +34,25 @@
   bottom.setAttribute('aria-label', 'Principal');
   bottom.innerHTML = [link(ITEMS[0]), link(ITEMS[1]), publish, link(ITEMS[2]), link(ITEMS[3])].join('');
   document.body.append(bottom);
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* la web funciona igual sin él */ });
+  }
+
+  // Chrome y Android ofrecen instalar; Safari lo hace desde «Compartir > Añadir a pantalla de inicio».
+  let installEvent = null;
+  const installBtn = document.getElementById('installBtn');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installEvent = e;
+    if (installBtn) installBtn.hidden = false;
+  });
+  installBtn?.addEventListener('click', async () => {
+    if (!installEvent) return;
+    installEvent.prompt();
+    await installEvent.userChoice.catch(() => null);
+    installEvent = null;
+    installBtn.hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { if (installBtn) installBtn.hidden = true; });
 })();

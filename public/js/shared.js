@@ -41,11 +41,66 @@ window.FP = (() => {
   const imageHTML = (path) => `<a class="post-img" href="${esc(API.mediaUrl(path))}" target="_blank" rel="noopener"><img src="${esc(API.mediaUrl(path))}" alt="Imagen adjunta" loading="lazy"></a>`;
 
   const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+  const MAX_BYTES = 2097152;
+  const MAX_SIDE = 1600;
+  // Las fotos se reducen antes de subir, así que se aceptan originales grandes del móvil.
+  // Los GIF no se tocan para no perder la animación.
   const imageError = (file) => {
     if (!IMAGE_TYPES.includes(file.type)) return 'Solo se admiten imágenes JPG, PNG, WebP o GIF.';
-    if (file.size > 2097152) return 'La imagen no puede pasar de 2 MB.';
+    if (file.type === 'image/gif' && file.size > MAX_BYTES) return 'Los GIF no pueden pasar de 2 MB.';
+    if (file.size > 25 * 1048576) return 'Esa imagen es demasiado grande.';
     return null;
   };
+
+  async function decode(file) {
+    if (window.createImageBitmap) return createImageBitmap(file);
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  const toBlob = (canvas, type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+
+  // Reduce a 1600 px como máximo y comprime hasta quedar por debajo de 2 MB.
+  async function prepareImage(file) {
+    const problem = imageError(file);
+    if (problem) throw new Error(problem);
+    if (file.type === 'image/gif' || file.size <= 1048576) return file;
+    let bitmap;
+    try { bitmap = await decode(file); } catch (e) { throw new Error('INVALID_IMAGE'); }
+    const w0 = bitmap.width, h0 = bitmap.height;
+    let side = MAX_SIDE;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const scale = Math.min(1, side / Math.max(w0, h0));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w0 * scale));
+      canvas.height = Math.max(1, Math.round(h0 * scale));
+      const ctx = canvas.getContext('2d');
+      const quality = attempt < 3 ? 0.82 - attempt * 0.12 : 0.6;
+      let blob = await toBlob((ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height), canvas), 'image/webp', quality);
+      // Si el navegador no sabe crear WebP, JPEG sobre fondo blanco (JPEG no tiene transparencia).
+      if (!blob || blob.type !== 'image/webp') {
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        blob = await toBlob(canvas, 'image/jpeg', quality);
+      }
+      if (blob && blob.size <= MAX_BYTES) {
+        const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+        return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.' + ext, { type: blob.type });
+      }
+      if (attempt >= 2) side = Math.round(side * 0.75);
+    }
+    throw new Error('exceeded');
+  }
+
+  const upload = async (file) => API.upload(await prepareImage(file));
 
   const storeGet = (key, fallback) => {
     try {
@@ -70,5 +125,5 @@ window.FP = (() => {
   document.addEventListener('click', toggleSpoiler, true);
   document.addEventListener('keydown', toggleSpoiler, true);
 
-  return { esc, fmt, plural, ago, avatar, userLink, linkText, plain, imageHTML, imageError, storeGet, storeSet };
+  return { esc, fmt, plural, ago, avatar, userLink, linkText, plain, imageHTML, imageError, prepareImage, upload, storeGet, storeSet };
 })();

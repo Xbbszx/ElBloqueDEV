@@ -345,7 +345,8 @@
       await w(450);
       const setFile = (input, file) => { const d = new DataTransfer(); d.items.add(file); input.files = d.files; input.dispatchEvent(new Event('change', { bubbles: true })); };
       T('insignias', qa('.badge').map((b) => b.textContent).join() === 'Socio fundador,Dueño de la barra');
-      setFile(q('#photoInput'), new File([new Uint8Array(3e6)], 'g.png', { type: 'image/png' })); await w(30); T('foto grande rechazada', toast().includes('2 MB'), toast());
+      setFile(q('#photoInput'), new File([new Uint8Array(3e6)], 'g.png', { type: 'image/png' })); await w(120); T('foto corrupta rechazada', toast().includes('No se ha podido'), toast());
+      setFile(q('#photoInput'), new File(['x'], 'g.txt', { type: 'text/plain' })); await w(30); T('no imagen rechazada', toast().includes('Solo se admiten'), toast());
       setFile(q('#photoInput'), new File([new Uint8Array(9)], 'p.png', { type: 'image/png' })); await w(150); T('foto puesta', !!q('.profile-head img.avatar'));
       q('[data-photo-remove]').click(); await w(100); T('foto quitada', !q('.profile-head img.avatar') && !q('[data-photo-remove]'));
     },
@@ -464,6 +465,65 @@
       T('sigue desde perfil', b().textContent === 'Siguiendo' && n() === '1' && toast().includes('Ahora sigues'));
       b().click(); await w(150);
       T('deja de seguir', b().textContent === 'Seguir' && n() === '0');
+    },
+    async pwa() {
+      await w(300);
+      const man = q('link[rel=manifest]');
+      T('enlace al manifiesto', !!man && !!q('link[rel=apple-touch-icon]') && q('meta[name=viewport]').content.includes('viewport-fit=cover'));
+      const m = await (await fetch(man.href)).json();
+      T('manifiesto', m.name === 'Foropayos' && m.display === 'standalone' && m.start_url && m.icons.some((i) => i.purpose === 'maskable'));
+      for (const ic of [...m.icons, { src: 'icons/icon-180.png', sizes: '180x180' }]) {
+        const img = await createImageBitmap(await (await fetch(ic.src)).blob());
+        T(`icono ${ic.src} ${ic.sizes}`, `${img.width}x${img.height}` === ic.sizes);
+      }
+      T('página sin conexión', (await fetch('offline.html')).ok);
+      const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 4000))]);
+      T('service worker activo', !!reg && !!reg.active);
+      const keys = await caches.keys();
+      const cached = keys.length ? (await (await caches.open(keys[0])).keys()).map((r) => new URL(r.url).pathname) : [];
+      T('caché sin datos del foro', cached.includes('/offline.html') && !cached.some((p) => p.includes('rest') || p.endsWith('.js')), cached);
+      T('botón instalar oculto sin aviso', q('#installBtn').hidden);
+    },
+    async images() {
+      await w(200);
+      const noise = (wd, ht) => new Promise((resolve) => {
+        const c = document.createElement('canvas'); c.width = wd; c.height = ht;
+        const x = c.getContext('2d'); const d = x.createImageData(wd, ht);
+        for (let i = 0; i < d.data.length; i++) d.data[i] = (i % 4 === 3) ? 255 : (Math.random() * 256) | 0;
+        x.putImageData(d, 0, 0); c.toBlob(resolve, 'image/png');
+      });
+      const big = new File([await noise(2400, 1800)], 'foto-movil.png', { type: 'image/png' });
+      T('original grande', big.size > 2097152, big.size);
+      const out = await FP.prepareImage(big);
+      const bmp = await createImageBitmap(out);
+      T('reducida a 2 MB', out.size <= 2097152, out.size);
+      T('reducida a 1600 px', Math.max(bmp.width, bmp.height) <= 1600 && bmp.width / bmp.height > 1.3, [bmp.width, bmp.height]);
+      T('formato ligero', ['image/webp', 'image/jpeg'].includes(out.type) && /\.(webp|jpg)$/.test(out.name), [out.type, out.name]);
+      const small = new File([await noise(300, 200)], 'p.png', { type: 'image/png' });
+      T('pequeña sin tocar', (await FP.prepareImage(small)) === small);
+      const gif = new File([new Uint8Array(3e6)], 'a.gif', { type: 'image/gif' });
+      T('gif grande rechazado', await FP.prepareImage(gif).then(() => false, (e) => e.message.includes('GIF')));
+      const txt = new File(['x'], 'a.txt', { type: 'text/plain' });
+      T('texto rechazado', await FP.prepareImage(txt).then(() => false, (e) => e.message.includes('Solo se admiten')));
+      const bad = new File([new Uint8Array(2e6)], 'rota.jpg', { type: 'image/jpeg' });
+      T('imagen rota', await FP.prepareImage(bad).then(() => false, (e) => e.message === 'INVALID_IMAGE'));
+      let sent = null; const real = API.upload; API.upload = async (f) => { sent = f; return 'u/x.webp'; };
+      await FP.upload(big); API.upload = real;
+      T('se sube la reducida', !!sent && sent.size <= 2097152);
+    },
+    async touch() {
+      await w(450);
+      const tid = '00000000-0000-4000-8000-000000000005';
+      q(`.thread[data-id="${tid}"] .thread-title`).click(); await w(250);
+      const card = q(`.thread[data-id="${tid}"]`);
+      const small = [];
+      const check = (sel, root = document) => qa(sel).filter((e) => root.contains(e) && e.offsetParent).forEach((e) => {
+        const r = e.getBoundingClientRect();
+        if (r.height < 44 || r.width < 44) small.push(`${sel} ${Math.round(r.width)}x${Math.round(r.height)}`);
+      });
+      ['.t-actions .stat', '.t-actions .vote button', '.rvote button', '.react', '.reply .act', '.thread-acts .act', '.attach', '.reply-sort .act'].forEach((s) => check(s, card));
+      ['#catChips .chip', '.tabs button', '.top-actions .icon-btn', '.bottomnav a', '.bottomnav .nav-publish'].forEach((s) => check(s));
+      T('objetivos de 44 px', small.length === 0, small.slice(0, 6));
     },
     async mobile() {
       await w(400);

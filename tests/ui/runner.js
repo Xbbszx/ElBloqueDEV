@@ -34,6 +34,9 @@ const STEPS = [
   { name: 'mobile', url: 'tendencias.html', width: 360 },
   { name: 'mobile', url: `perfil.html?u=Pepe`, width: 360 },
   { name: 'mobile', url: `index.html?hilo=${T5}`, width: 360, setup: ana },
+  { name: 'touch', url: 'index.html', width: 360 },
+  { name: 'pwa', url: 'index.html' },
+  { name: 'images', url: 'index.html' },
 ];
 
 const frame = document.getElementById('frame');
