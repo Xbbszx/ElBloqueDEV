@@ -401,6 +401,39 @@ w = [r[0] for r in A.q("select username from public.who_to_follow()")]
 ok("sugerencias", "jefa" not in w and "alice" not in w and 0 < len(w) <= 3, w)
 ok("anon sin sugerencias", "permission denied" in (anon.err("select * from public.who_to_follow()") or ""))
 
+# Perfil
+db.execute((SUPA / "006_perfil.sql").read_text(encoding="utf-8"))
+SP = "select public.set_my_profile(%s,%s,%s,%s,%s,%s)"
+ok("perfil completo", A.err(SP, ("  Alicia García  ", "Hola", "ella", "Albacete", "https://alicia.example/blog?a=1", "teal")) is None)
+p = anon.q("select public.get_profile('alice')")[0][0]
+ok("campos de perfil", (p["display_name"], p["pronouns"], p["location"], p["website"], p["accent"]) == ("Alicia García", "ella", "Albacete", "https://alicia.example/blog?a=1", "teal"), p)
+ok("nombre no único", J.err(SP, ("Alicia García", None, None, None, None, None)) is None)
+ok("nombre largo", A.err(SP, ("x" * 41, None, None, None, None, None)) == "INVALID_NAME")
+ok("nombre con control", A.err(SP, ("a\nb", None, None, None, None, None)) == "INVALID_NAME")
+for bad in ("javascript:alert(1)", "https://a", "ftp://a.es", 'https://a.es/"><script>', "https://a.es/" + "x" * 200):
+    ok(f"web rechazada {bad[:20]}", A.err(SP, (None, None, None, None, bad, None)) == "INVALID_WEBSITE")
+ok("color inválido", A.err(SP, (None, None, None, None, None, "red")) == "INVALID")
+ok("pronombres largos", A.err(SP, (None, None, "x" * 21, None, None, None)) == "INVALID")
+ok("bio larga", A.err(SP, (None, "x" * 161, None, None, None, None)) == "INVALID")
+ok("anon no edita perfil", "permission denied" in (anon.err(SP, ("x", None, None, None, None, None)) or ""))
+A.q(SP, ("Alicia García", "Hola", "ella", "Albacete", "https://alicia.example", "teal"))
+ok("lista con nombre", any(r == ("alice", "Alicia García") for r in anon.q("select author, author_name from public.list_threads(p_limit=>50)")) or anon.q("select author_name from public.list_replies(%s) where author='alice'", (ti,))[0][0] == "Alicia García")
+ok("respuestas con nombre", anon.q("select author_name from public.list_replies(%s) where author='alice' limit 1", (ti,))[0][0] == "Alicia García")
+ok("me con nombre", A.q("select public.me()")[0][0]["display_name"] == "Alicia García")
+ok("avisos con nombre", any(n[0] == "Alicia García" for n in J.q("select actor_name from public.list_notifications()")))
+ok("busca por nombre", "alice" in [r[0] for r in J.q("select username from public.search_users('alici')")])
+ok("busca por @", [r[0] for r in J.q("select username from public.search_users('ali')")][0] == "alice")
+cp = f"{alice}/{uuid.uuid4()}.webp"
+A.q("insert into storage.objects (bucket_id,name) values ('media',%s)", (cp,))
+ok("portada propia", A.err("select public.set_my_cover(%s)", (cp,)) is None and anon.q("select public.get_profile('alice')")[0][0]["cover_path"] == cp)
+ok("portada ajena", J.err("select public.set_my_cover(%s)", (cp,)) == "INVALID_IMAGE")
+ok("quita portada", A.err("select public.set_my_cover(null)") is None)
+d1 = db.execute("insert into auth.users (email, raw_user_meta_data) values ('d@x.test', %s) returning id", (json.dumps({"username": "conalias", "display_name": " Don Pepito "}),)).fetchone()[0]
+ok("nombre al registrarse", anon.q("select public.get_profile('conalias')")[0][0]["display_name"] == "Don Pepito")
+db.execute("insert into auth.users (email, raw_user_meta_data) values ('e@x.test', %s)", (json.dumps({"username": "sinalias", "display_name": "x" * 60}),))
+ok("nombre inválido no bloquea el alta", anon.q("select public.get_profile('sinalias')")[0][0]["display_name"] is None)
+ok("ranking con columnas", anon.err("select username, points, display_name, avatar_path from public.weekly_leaders()") is None)
+
 # Borrado de cuenta
 A.q("select public.delete_my_post('thread',%s)", (t1,))
 ok("borrar propio limpia texto", db.execute("select title, hidden from public.threads where id=%s", (t1,)).fetchone() == ("[eliminado]", True))

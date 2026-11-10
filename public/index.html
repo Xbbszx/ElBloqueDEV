@@ -238,8 +238,11 @@
         <h2 id="authTitle">Entra en la mesa</h2>
         <button class="icon-btn" type="button" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
-      <label class="field" data-for="signup"><span>Nombre de usuario</span>
-        <input name="username" maxlength="20" autocomplete="username" placeholder="De 3 a 20 letras, números o _">
+      <label class="field" data-for="signup"><span>Nombre visible (opcional)</span>
+        <input name="display_name" maxlength="40" autocomplete="name" placeholder="Como quieres que te vean: con espacios, tildes…">
+      </label>
+      <label class="field" data-for="signup"><span>@usuario</span>
+        <input name="username" maxlength="20" autocomplete="username" placeholder="De 3 a 20 letras, números o _. No se puede cambiar">
       </label>
       <label class="field" data-for="login signup reset"><span>Correo electrónico</span>
         <input name="email" type="email" autocomplete="email" maxlength="254">

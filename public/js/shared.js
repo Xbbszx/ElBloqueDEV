@@ -23,9 +23,10 @@ window.FP = (() => {
   }
 
   // «Usuario eliminado» no cumple el patrón y por eso no enlaza a ningún perfil.
-  const userLink = (name) => (/^[A-Za-z0-9_]{3,20}$/.test(name)
-    ? `<a class="who" href="perfil.html?u=${encodeURIComponent(name)}">${esc(name)}</a>`
-    : `<span class="who">${esc(name)}</span>`);
+  // Muestra el nombre visible y, al lado, el @usuario (que es lo que identifica a cada cuenta).
+  const userLink = (name, display) => (/^[A-Za-z0-9_]{3,20}$/.test(name)
+    ? `<a class="who" href="perfil.html?u=${encodeURIComponent(name)}"><span class="who-name">${esc(display || name)}</span><span class="handle">@${esc(name)}</span></a>`
+    : `<span class="who"><span class="who-name">${esc(name)}</span></span>`);
 
   // Se aplica sobre texto ya escapado: convierte #etiquetas y @usuarios en enlaces.
   const linkText = (safe) => safe

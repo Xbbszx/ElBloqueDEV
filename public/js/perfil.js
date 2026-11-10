@@ -7,10 +7,23 @@
   };
   const PAGE = 20;
   const ROLES = { admin: 'Administración', moderator: 'Moderación' };
+  const ACCENTS = ['tomato', 'mustard', 'lime', 'teal', 'sky', 'lilac', 'pink', 'orange'];
   const CATS = {
     juegos: ['Videojuegos', '--sky'], tech: ['Tecnología', '--lilac'], motor: ['Motor', '--orange'],
     deporte: ['Deportes', '--lime'], cine: ['Cine y series', '--pink'], cocina: ['Cocina', '--mustard'],
     musica: ['Música', '--teal'], barra: ['La Barra', '--tomato'],
+  };
+  const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    pin: svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>'),
+    link: svg('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
+    cal: svg('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),
+  };
+  const ERRORS = {
+    INVALID_NAME: 'El nombre puede tener hasta 40 caracteres.',
+    INVALID_WEBSITE: 'Esa web no es válida. Usa una dirección como https://tuweb.es',
+    BANNED: 'Tu cuenta está suspendida.',
+    INVALID: 'Revisa los campos: alguno es demasiado largo.',
   };
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
@@ -22,6 +35,7 @@
   let toastTimer;
   function toast(msg) {
     const el = $('#toast');
+    ($('dialog[open]') || document.body).append(el);
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toastTimer);
@@ -33,35 +47,56 @@
     $('#profilePosts').hidden = true;
   }
 
-  function renderCard(editing = false) {
+  // Acepta «tuweb.es» y lo completa; rechaza cualquier cosa que no sea http(s) con dominio.
+  function normalizeWebsite(value) {
+    let v = value.trim();
+    if (!v) return null;
+    if (!/^https?:\/\//i.test(v)) v = `https://${v}`;
+    let url;
+    try { url = new URL(v); } catch (e) { return undefined; }
+    if (!/^https?:$/.test(url.protocol) || !/\.[a-z]{2,}$/i.test(url.hostname) || url.username || url.password) return undefined;
+    return url.href.length <= 200 ? url.href : undefined;
+  }
+
+  function websiteHTML(href) {
+    let url;
+    try { url = new URL(href); } catch (e) { return ''; }
+    const text = url.host + (url.pathname.length > 1 ? url.pathname.replace(/\/$/, '') : '');
+    return `<li>${ICON.link}<a href="${esc(url.href)}" target="_blank" rel="nofollow ugc noopener noreferrer">${esc(text)}</a></li>`;
+  }
+
+  function renderCard() {
     const p = state.profile;
+    const name = p.display_name || p.username;
     const since = new Date(p.created_at).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
-    const bio = editing
-      ? `<form id="bioForm" class="bio-form">
-           <label class="sr" for="bioInput">Tu biografía</label>
-           <textarea id="bioInput" name="bio" rows="3" maxlength="160" placeholder="Cuéntanos algo de ti">${esc(p.bio || '')}</textarea>
-           <div class="bio-actions">
-             <button class="btn btn-ghost" type="button" data-bio-cancel>Cancelar</button>
-             <button class="btn btn-primary" type="submit">Guardar</button>
-           </div>
-         </form>`
-      : `<p class="profile-bio">${p.bio ? esc(p.bio) : (p.is_me ? 'Aún no has escrito tu biografía.' : 'Sin biografía todavía.')}</p>
-         ${p.is_me ? '<button class="link-btn" type="button" data-bio-edit>Editar biografía</button>' : ''}`;
-    $('#profileCard').innerHTML = `
+    const card = $('#profileCard');
+    card.style.setProperty('--c', `var(--${ACCENTS.includes(p.accent) ? p.accent : 'tomato'})`);
+    card.innerHTML = `
+      <div class="profile-cover">${p.cover_path ? `<img src="${esc(API.mediaUrl(p.cover_path))}" alt="">` : ''}</div>
       <div class="profile-head">
         ${avatar(p.username, p.avatar_path)}
-        <div>
-          <h1>${esc(p.username)}</h1>
-          <p class="profile-meta">${ROLES[p.role] ? `<span class="tag" style="--c:var(--mustard)">${ROLES[p.role]}</span>` : ''}<span>En la mesa desde ${esc(since)}</span></p>
-          ${p.badges?.length ? `<p class="badges">${p.badges.map((b) => `<span class="badge">${esc(BADGES[b] || b)}</span>`).join('')}</p>` : ''}
+        <div class="profile-id">
+          <h1>${esc(name)}</h1>
+          <p class="profile-handle">@${esc(p.username)}${p.pronouns ? `<span class="pronouns">${esc(p.pronouns)}</span>` : ''}</p>
         </div>
+        ${p.is_me
+          ? '<button class="btn btn-ghost follow-btn" type="button" data-profile-edit>Editar perfil</button>'
+          : `<button class="btn ${p.is_following ? 'btn-ghost' : 'btn-primary'} follow-btn" type="button" data-follow-profile aria-pressed="${!!p.is_following}">${p.is_following ? 'Siguiendo' : 'Seguir'}</button>`}
       </div>
-      ${p.is_me ? '' : `<button class="btn ${p.is_following ? 'btn-ghost' : 'btn-primary'} follow-btn" type="button" data-follow-profile aria-pressed="${!!p.is_following}">${p.is_following ? 'Siguiendo' : 'Seguir'}</button>`}
+      <p class="profile-meta">${ROLES[p.role] ? `<span class="tag" style="--c:var(--mustard)">${ROLES[p.role]}</span>` : ''}
+        ${p.badges?.length ? p.badges.map((b) => `<span class="badge">${esc(BADGES[b] || b)}</span>`).join('') : ''}</p>
+      <p class="profile-bio">${p.bio ? esc(p.bio) : (p.is_me ? 'Aún no has escrito tu biografía.' : 'Sin biografía todavía.')}</p>
+      <ul class="profile-facts">
+        ${p.location ? `<li>${ICON.pin}<span>${esc(p.location)}</span></li>` : ''}
+        ${p.website ? websiteHTML(p.website) : ''}
+        <li>${ICON.cal}<span>En la mesa desde ${esc(since)}</span></li>
+      </ul>
       ${p.is_me ? `<div class="photo-tools">
         <label class="link-btn photo-label">Cambiar foto<input class="sr" id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
         ${p.avatar_path ? '<button class="link-btn" type="button" data-photo-remove>Quitar foto</button>' : ''}
+        <label class="link-btn photo-label">Cambiar portada<input class="sr" id="coverInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+        ${p.cover_path ? '<button class="link-btn" type="button" data-cover-remove>Quitar portada</button>' : ''}
       </div>` : ''}
-      <div class="profile-bio-wrap">${bio}</div>
       <dl class="stats">
         <div><dt>Hilos</dt><dd>${fmt(p.threads)}</dd></div>
         <div><dt>Respuestas</dt><dd>${fmt(p.replies)}</dd></div>
@@ -69,7 +104,7 @@
         <div><dt>Seguidores</dt><dd data-stat="followers">${fmt(p.followers || 0)}</dd></div>
         <div><dt>Siguiendo</dt><dd data-stat="following">${fmt(p.following || 0)}</dd></div>
       </dl>`;
-    if (editing) $('#bioInput').focus();
+    document.title = `${name} (@${p.username}) · Foropayos`;
   }
 
   function postHTML(p, i) {
@@ -125,12 +160,79 @@
       return;
     }
     if (!state.profile) { showMessage('Aquí no se ha sentado nadie.', 'Ese usuario no existe o ha eliminado su cuenta.'); return; }
-    document.title = `${state.profile.username} · Foropayos`;
     renderCard();
     $('#profilePosts').hidden = false;
     loadPosts();
   }
 
+  /* ---------- Edición ---------- */
+  const dlg = $('#profileDialog');
+  const form = $('#profileForm');
+  $('#accentPicker').innerHTML = ACCENTS.map((a) => `<label class="swatch" style="--c:var(--${a})"><input type="radio" name="accent" value="${a}"><span class="sr">${a}</span></label>`).join('');
+
+  function updateBioCount() {
+    $('#bioCount').textContent = `${form.elements.bio.value.length}/160`;
+  }
+
+  function openEdit() {
+    const p = state.profile;
+    const f = form.elements;
+    f.display_name.value = p.display_name || '';
+    f.pronouns.value = p.pronouns || '';
+    f.bio.value = p.bio || '';
+    f.location.value = p.location || '';
+    f.website.value = p.website || '';
+    $$('[name=accent]').forEach((r) => { r.checked = r.value === (p.accent || 'tomato'); });
+    $('#profileError').textContent = '';
+    updateBioCount();
+    dlg.showModal();
+    f.display_name.focus();
+  }
+
+  form.addEventListener('input', (e) => { if (e.target.name === 'bio') updateBioCount(); });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = form.elements;
+    const err = $('#profileError');
+    const website = normalizeWebsite(f.website.value);
+    if (website === undefined) { err.textContent = ERRORS.INVALID_WEBSITE; f.website.focus(); return; }
+    const data = {
+      display_name: f.display_name.value.trim() || null,
+      bio: f.bio.value.trim() || null,
+      pronouns: f.pronouns.value.trim() || null,
+      location: f.location.value.trim() || null,
+      website,
+      accent: form.querySelector('[name=accent]:checked')?.value || null,
+    };
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      await API.setProfile(data);
+      Object.assign(state.profile, data);
+      dlg.close();
+      renderCard();
+      toast('Perfil actualizado.');
+    } catch (x) {
+      err.textContent = ERRORS[x.message] || 'No se ha podido guardar. Inténtalo de nuevo.';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Cerrar con [data-close] o con un clic que empiece y acabe fuera de la caja.
+  let startedOutside = false;
+  const outside = (e) => {
+    const r = dlg.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  dlg.addEventListener('mousedown', (e) => { startedOutside = e.target === dlg && outside(e); });
+  dlg.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]') || (e.target === dlg && startedOutside && outside(e))) dlg.close();
+    startedOutside = false;
+  });
+
+  /* ---------- Acciones ---------- */
   document.addEventListener('click', (e) => {
     const t = e.target;
     const kind = t.closest('[data-kind]');
@@ -140,9 +242,9 @@
       loadPosts();
     } else if (t.closest('[data-reload]')) loadPosts();
     else if (t.closest('[data-reload-profile]')) loadProfile();
-    else if (t.closest('[data-bio-edit]')) renderCard(true);
-    else if (t.closest('[data-bio-cancel]')) renderCard();
+    else if (t.closest('[data-profile-edit]')) openEdit();
     else if (t.closest('[data-photo-remove]')) savePhoto(null);
+    else if (t.closest('[data-cover-remove]')) saveCover(null);
     else if (t.closest('[data-follow-profile]')) toggleFollow(t.closest('[data-follow-profile]'));
   });
 
@@ -156,7 +258,8 @@
       p.is_following = next;
       p.followers = Math.max(0, (p.followers || 0) + (next ? 1 : -1));
       renderCard();
-      toast(next ? `Ahora sigues a ${p.username}.` : `Has dejado de seguir a ${p.username}.`);
+      const name = p.display_name || p.username;
+      toast(next ? `Ahora sigues a ${name}.` : `Has dejado de seguir a ${name}.`);
     } catch (e) {
       btn.disabled = false;
       toast(e.message === 'BANNED' ? 'Tu cuenta está suspendida.' : 'No se ha podido completar.');
@@ -172,32 +275,25 @@
     } catch (e) { toast('No se ha podido cambiar la foto.'); }
   }
 
+  async function saveCover(path) {
+    try {
+      await API.setCover(path);
+      state.profile.cover_path = path;
+      renderCard();
+      toast(path ? 'Portada actualizada.' : 'Portada eliminada.');
+    } catch (e) { toast('No se ha podido cambiar la portada.'); }
+  }
+
   document.addEventListener('change', async (e) => {
-    if (e.target.id !== 'photoInput') return;
+    if (e.target.id !== 'photoInput' && e.target.id !== 'coverInput') return;
     const file = e.target.files[0];
     if (!file) return;
     const problem = imageError(file);
     if (problem) { toast(problem); e.target.value = ''; return; }
-    try {
-      await savePhoto(await FP.upload(file));
-    } catch (x) { toast('No se ha podido subir la foto.'); }
-  });
-
-  document.addEventListener('submit', async (e) => {
-    if (e.target.id !== 'bioForm') return;
-    e.preventDefault();
-    const btn = e.target.querySelector('[type=submit]');
-    btn.disabled = true;
-    const bio = e.target.elements.bio.value.trim();
-    try {
-      await API.setBio(bio);
-      state.profile.bio = bio || null;
-      renderCard();
-      toast('Biografía guardada.');
-    } catch (x) {
-      btn.disabled = false;
-      toast(x.message === 'BANNED' ? 'Tu cuenta está suspendida.' : 'No se ha podido guardar.');
-    }
+    const isCover = e.target.id === 'coverInput';
+    let path;
+    try { path = await FP.upload(file); } catch (x) { toast(`No se ha podido subir la ${isCover ? 'portada' : 'foto'}.`); return; }
+    if (isCover) saveCover(path); else savePhoto(path);
   });
 
   $('#more').addEventListener('click', async (e) => {

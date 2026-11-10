@@ -49,6 +49,8 @@ window.API = (() => {
       profile(u) { return copy(profiles[u.toLowerCase()] || null); },
       userPosts(u, kind, limit, offset) { if (u.toLowerCase() !== 'pepe') return []; const all = kind === 'threads' ? threads.map((t) => ({ id: t.id, kind: 'thread', thread_id: t.id, title: t.title, body: t.body, created_at: t.created_at, category_id: t.category_id, score: t.score, reply_count: 1 })) : [{ id: 'r1', kind: 'reply', thread_id: threads[0].id, title: 'Hilo x', body: 'Respuesta @Ana', created_at: new Date().toISOString(), category_id: 'motor', score: 0, reply_count: 0 }]; return all.slice(offset, offset + limit); },
       setBio(b) { need(); profiles.ana.bio = b || null; },
+      setProfile(p) { need(); Object.assign(profiles.ana, p); },
+      setCover(p) { need(); profiles.ana.cover_path = p; },
       voteThread(t, v) { need(); const x = threads.find((y) => y.id === t); x.score += v - x.my_vote; x.my_vote = v; return { score: x.score, my_vote: v }; },
       votePoll(o) { need(); poll.my_vote = o; poll.options.forEach((p) => { p.votes = p.id === o ? 1 : 0; }); return copy(poll); },
       report(kind, id, reason, details) { need(); reports.push({ id: uid(), kind, content_id: id, thread_id: threads[0].id, excerpt: 'Texto <i>denunciado</i>', reason, details, created_at: new Date().toISOString(), reporter: me.username, author: 'Pepe', author_id: uid() }); },

@@ -41,8 +41,8 @@ window.API = (() => {
       client.auth.onAuthStateChange((event, session) => setTimeout(() => cb(event, session), 0));
     },
     signIn: (email, password, captchaToken) => auth(client.auth.signInWithPassword({ email, password, options: { captchaToken } })),
-    signUp: (email, password, username, captchaToken) => auth(client.auth.signUp({
-      email, password, options: { data: { username }, emailRedirectTo: home(), captchaToken },
+    signUp: (email, password, username, captchaToken, displayName) => auth(client.auth.signUp({
+      email, password, options: { data: { username, display_name: displayName || undefined }, emailRedirectTo: home(), captchaToken },
     })),
     signOut: () => auth(client.auth.signOut()),
     resetPassword: (email, captchaToken) => auth(client.auth.resetPasswordForEmail(email, { redirectTo: home(), captchaToken })),
@@ -90,6 +90,11 @@ window.API = (() => {
     profile: (username) => rpc('get_profile', { p_username: username }),
     userPosts: (username, kind, limit, offset) => rpc('list_user_posts', { p_username: username, p_kind: kind, p_limit: limit, p_offset: offset }),
     setBio: (bio) => rpc('set_my_bio', { p_bio: bio }),
+    setProfile: (p) => rpc('set_my_profile', {
+      p_display_name: p.display_name, p_bio: p.bio, p_pronouns: p.pronouns,
+      p_location: p.location, p_website: p.website, p_accent: p.accent,
+    }),
+    setCover: (path) => rpc('set_my_cover', { p_path: path }),
     voteThread: (thread, value) => rpc('vote_thread', { p_thread: thread, p_value: value }),
     votePoll: (option) => rpc('vote_poll', { p_option: option }),
     report: (kind, id, reason, details) => rpc('report_content', { p_kind: kind, p_id: id, p_reason: reason, p_details: details }),

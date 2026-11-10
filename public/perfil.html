@@ -50,6 +50,39 @@
     </section>
   </main>
 
+  <dialog id="profileDialog" class="composer" aria-labelledby="profileDialogTitle">
+    <form id="profileForm" novalidate>
+      <div class="composer-head">
+        <h2 id="profileDialogTitle">Editar perfil</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <label class="field"><span>Nombre visible</span>
+        <input name="display_name" maxlength="40" autocomplete="name" placeholder="Si lo dejas vacío se usa tu @usuario">
+      </label>
+      <label class="field"><span>Pronombres (opcional)</span>
+        <input name="pronouns" maxlength="20" placeholder="Por ejemplo: él, ella, elle">
+      </label>
+      <label class="field"><span>Biografía <small id="bioCount">0/160</small></span>
+        <textarea name="bio" rows="3" maxlength="160" placeholder="Cuéntanos algo de ti"></textarea>
+      </label>
+      <label class="field"><span>Ubicación (opcional)</span>
+        <input name="location" maxlength="40" placeholder="Tu barrio, tu ciudad o «En la barra»">
+      </label>
+      <label class="field"><span>Web (opcional)</span>
+        <input name="website" maxlength="200" inputmode="url" placeholder="tuweb.es">
+      </label>
+      <fieldset class="field accent-field">
+        <legend>Color del perfil</legend>
+        <div class="swatches" id="accentPicker"></div>
+      </fieldset>
+      <p class="form-error" id="profileError" role="alert"></p>
+      <div class="composer-actions">
+        <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
+        <button class="btn btn-primary" type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
@@ -58,6 +91,7 @@
   <script src="js/shared.js"></script>
   <script src="js/notifs.js"></script>
   <script src="js/nav.js"></script>
+  <script src="js/header.js"></script>
   <script src="js/perfil.js"></script>
 </body>
 </html>

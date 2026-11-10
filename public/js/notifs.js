@@ -44,9 +44,9 @@
       const rows = await API.listNotifications();
       list.innerHTML = rows.length ? rows.map((n) => `
         <a class="notif${n.is_read ? '' : ' unread'}" href="${targetUrl(n)}" data-notif="${esc(n.id)}">
-          ${avatar(n.actor)}
+          ${avatar(n.actor, n.actor_avatar)}
           <span class="notif-body">
-            <span><b>${esc(n.actor)}</b> ${VERBS[n.kind] || ''}${n.thread_title ? ` <b>${esc(plain(n.thread_title))}</b>` : ''}</span>
+            <span><b>${esc(n.actor_name || n.actor)}</b> ${VERBS[n.kind] || ''}${n.thread_title ? ` <b>${esc(plain(n.thread_title))}</b>` : ''}</span>
             ${n.kind === 'vote' || n.kind === 'follow' ? '' : `<small class="notif-excerpt">${esc(plain(n.excerpt))}</small>`}
             <small>${ago(n.created_at)}</small>
           </span>

@@ -49,7 +49,7 @@
     area = el;
     items = rows;
     active = 0;
-    box.innerHTML = rows.map((r, i) => `<div role="option" data-i="${i}">${avatar(r.username, r.avatar_path)}<span>${esc(r.username)}</span></div>`).join('');
+    box.innerHTML = rows.map((r, i) => `<div role="option" data-i="${i}">${avatar(r.username, r.avatar_path)}<span class="who-name">${esc(r.display_name || r.username)}</span><span class="handle">@${esc(r.username)}</span></div>`).join('');
     highlight();
   }
 

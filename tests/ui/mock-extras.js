@@ -1,7 +1,7 @@
 // Amplía el backend falso con las mejoras.
 (() => {
   const over = {}, polls = {}, reactions = {}; let optId = 100;
-  const merge = (r) => ({ score: 0, my_vote: 0, edited_at: null, image_path: null, author_avatar: null, ...r, ...(over[r.id] || {}) });
+  const merge = (r) => ({ score: 0, my_vote: 0, edited_at: null, image_path: null, author_avatar: null, author_name: r.author === 'Pepe' ? 'José <b>Pérez</b>' : null, ...r, ...(over[r.id] || {}) });
   const orig = { lt: API.listThreads, lr: API.listReplies, ct: API.createThread, cr: API.createReply, vp: API.votePoll, pr: API.profile };
   API.listThreads = async (o) => (await orig.lt(o)).map(merge);
   API.listReplies = async (id) => (await orig.lr(id)).map(merge);

@@ -124,7 +124,7 @@
   function quoteHTML(rep) {
     if (!rep.quote_id) return '';
     if (!rep.quote_excerpt) return '<blockquote class="quote quote-gone">Mensaje retirado</blockquote>';
-    return `<a class="quote" href="#r-${esc(rep.quote_id)}"><b>${esc(rep.quote_author)}</b><span>${esc(plain(rep.quote_excerpt))}</span></a>`;
+    return `<a class="quote" href="#r-${esc(rep.quote_id)}"><b>${esc(rep.quote_author_name || rep.quote_author)}</b><span>${esc(plain(rep.quote_excerpt))}</span></a>`;
   }
 
   const REACTIONS = [['hilazo', '¡Hilazo!'], ['salseo', 'Salseo'], ['risas', 'Me parto']];
@@ -159,7 +159,7 @@
     if (rep.is_mine && !rep.hidden) actions.push(act('delete-reply', 'Eliminar'));
     if (isStaff()) actions.push(act(rep.hidden ? 'unhide-reply' : 'hide-reply', rep.hidden ? 'Restaurar' : 'Ocultar'));
     return `<div class="reply${rep.hidden ? ' is-hidden' : ''}${rep.id === state.flash ? ' flash' : ''}" id="r-${esc(rep.id)}" data-reply-id="${esc(rep.id)}">${avatar(rep.author, rep.author_avatar)}<div class="reply-body">
-      <header>${userLink(rep.author)}<span>${ago(rep.created_at)}</span>${editedTag(rep)}</header>
+      <header>${userLink(rep.author, rep.author_name)}<span>${ago(rep.created_at)}</span>${editedTag(rep)}</header>
       ${quoteHTML(rep)}
       <p>${linkText(esc(rep.body))}</p>
       ${rep.image_path ? imageHTML(rep.image_path) : ''}
@@ -229,7 +229,7 @@
       <div class="t-side">${profile ? `<a href="${profile}" tabindex="-1" aria-hidden="true">${face}</a>` : face}</div>
       <div class="t-main">
         <div class="thread-meta">
-          ${userLink(t.author)}<span>· ${ago(t.created_at)}</span>${editedTag(t)}
+          ${userLink(t.author, t.author_name)}<span>· ${ago(t.created_at)}</span>${editedTag(t)}
           <button class="tag" type="button" data-filter="${esc(cat.id)}">${esc(cat.name)}</button>
           ${t.pinned ? '<span class="pin">Fijado</span>' : ''}
           ${t.locked ? '<span class="pin">Cerrado</span>' : ''}
@@ -349,7 +349,7 @@
 
   function renderLeaders(list) {
     $('#leaders').innerHTML = list.length
-      ? list.map((l, i) => `<li><span class="rank">${i + 1}</span>${avatar(l.username)}<div>${userLink(l.username)}</div><span class="karma">${fmt(l.points)}</span></li>`).join('')
+      ? list.map((l, i) => `<li><span class="rank">${i + 1}</span>${avatar(l.username, l.avatar_path)}<div>${userLink(l.username, l.display_name)}</div><span class="karma">${fmt(l.points)}</span></li>`).join('')
       : '<li class="no-replies">El puesto número uno sigue libre.</li>';
   }
 
@@ -367,22 +367,23 @@
     $('#loginBtn').hidden = signed;
     $('#accountBtn').hidden = !signed;
     if (signed) {
-      $('#accountBtn').innerHTML = `${avatar(state.me.username)}<span class="hide-sm">${esc(state.me.username)}</span>`;
-      $('#accountName').textContent = state.me.username;
+      const myName = state.me.display_name || state.me.username;
+      $('#accountBtn').innerHTML = `${avatar(state.me.username, state.me.avatar_path)}<span class="hide-sm">${esc(myName)}</span>`;
+      $('#accountName').textContent = `${myName} (@${state.me.username})`;
       $('#profileLink').href = `perfil.html?u=${encodeURIComponent(state.me.username)}`;
       $('#reportsBtn').hidden = !isStaff();
     }
     $('#heroSignup').hidden = signed;
     document.body.classList.toggle('signed-in', signed);
     if (signed) {
-      $('#quickAvatar').innerHTML = avatar(state.me.username);
-      $('#quickBody').placeholder = `¿Qué se cuece, ${state.me.username}?`;
+      $('#quickAvatar').innerHTML = avatar(state.me.username, state.me.avatar_path);
+      $('#quickBody').placeholder = `¿Qué se cuece, ${state.me.display_name || state.me.username}?`;
     }
   }
 
   function renderFollow(list) {
     $('#followPanel').hidden = !list.length;
-    $('#follow').innerHTML = list.map((u) => `<li>${avatar(u.username, u.avatar_path)}<div>${userLink(u.username)}${u.bio ? `<small>${esc(u.bio)}</small>` : ''}</div>
+    $('#follow').innerHTML = list.map((u) => `<li>${avatar(u.username, u.avatar_path)}<div>${userLink(u.username, u.display_name)}${u.bio ? `<small>${esc(u.bio)}</small>` : ''}</div>
       <button class="btn btn-ghost btn-sm" type="button" data-follow="${esc(u.username)}" aria-pressed="false">Seguir</button></li>`).join('');
   }
 
@@ -556,6 +557,7 @@
     const email = f.email.value.trim();
     const password = f.password.value;
     const username = f.username.value.trim();
+    const displayName = f.display_name.value.trim();
 
     if (mode !== 'newpass' && !/^\S+@\S+\.\S+$/.test(email)) return fail('Escribe un correo válido.');
     if (mode !== 'reset' && password.length < (mode === 'login' ? 1 : 8)) return fail('La contraseña debe tener al menos 8 caracteres.');
@@ -574,7 +576,7 @@
           toast('¡Hola de nuevo!');
         } else if (mode === 'signup') {
           if (!(await API.usernameAvailable(username))) return fail(ERRORS.USERNAME_TAKEN);
-          const data = await API.signUp(email, password, username, captchaToken);
+          const data = await API.signUp(email, password, username, captchaToken, displayName);
           authDlg.close();
           toast(data.session ? '¡Bienvenido a la mesa!' : 'Revisa tu correo para confirmar la cuenta.');
         } else if (mode === 'reset') {
@@ -697,7 +699,7 @@
     }
     if (action === 'quote-reply') {
       const rep = state.replies[id].find((r) => r.id === replyId);
-      state.quoting[id] = { id: rep.id, author: rep.author, body: rep.body };
+      state.quoting[id] = { id: rep.id, author: rep.author_name || rep.author, body: rep.body };
       rerenderCard(id, 'textarea');
       return undefined;
     }

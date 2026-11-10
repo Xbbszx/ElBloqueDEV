@@ -171,6 +171,10 @@
       await w(350);
       T('?entrar abre acceso', q('#authDialog').open);
       T('?entrar se limpia de la URL', location.search === '', location.search);
+      q('[data-auth-mode=signup]').click();
+      T('registro con nombre visible', !q('[name=display_name]').closest('label').hidden && !q('[name=display_name]').disabled);
+      q('[data-for="signup reset"]').click();
+      T('login sin nombre visible', q('[name=display_name]').closest('label').hidden);
     },
     async entrarLogged() {
       await w(450);
@@ -251,7 +255,7 @@
       T('título', document.title.startsWith('Pepe'));
       T('rol', q('.profile-meta .tag').textContent === 'Administración');
       T('bio escapada', q('.profile-bio').textContent === 'Bio <b>html</b>' && !q('.profile-bio b'));
-      T('sin editar ajeno', !q('[data-bio-edit]'));
+      T('sin editar ajeno', !q('[data-profile-edit]'));
       T('stats', q('.profile-card .stats').textContent.includes('300'));
       T('20 hilos', qa('.post').length === 20);
       q('#more').click(); await w(); T('más', qa('.post').length === 25 && q('#more').hidden, qa('.post').length);
@@ -262,12 +266,59 @@
     },
     async profileMine() {
       await w(400);
-      q('[data-bio-edit]').click(); T('edita', !!q('#bioInput') && document.activeElement.id === 'bioInput');
-      q('[data-bio-cancel]').click(); T('cancela', !q('#bioInput'));
-      q('[data-bio-edit]').click(); q('#bioInput').value = 'Nueva <i>bio</i>'; q('#bioForm').requestSubmit(); await w(150);
-      T('guarda', q('.profile-bio').textContent === 'Nueva <i>bio</i>' && !q('.profile-bio i'));
-      q('[data-bio-edit]').click(); API.__fail('setBio'); q('#bioForm').requestSubmit(); await w(); API.__fail(null);
-      T('error conserva edición', !!q('#bioInput') && toast().includes('No se ha podido'), toast());
+      const setFile = (input, file) => { const d = new DataTransfer(); d.items.add(file); input.files = d.files; input.dispatchEvent(new Event('change', { bubbles: true })); };
+      q('[data-profile-edit]').click(); const d = q('#profileDialog');
+      T('abre edición', d.open && document.activeElement.name === 'display_name');
+      T('colores', qa('#accentPicker input').length === 8 && q('#accentPicker input:checked')?.value === 'tomato');
+      const f = q('#profileForm').elements;
+      f.website.value = 'javascript:alert(1)'; q('#profileForm').requestSubmit(); await w();
+      T('web inválida', q('#profileError').textContent.includes('web') && d.open, q('#profileError').textContent);
+      f.display_name.value = 'Ana <b>García</b>'; f.pronouns.value = 'ella';
+      f.bio.value = 'Nueva <i>bio</i>'; f.bio.dispatchEvent(new Event('input', { bubbles: true }));
+      T('contador bio', q('#bioCount').textContent === '16/160', q('#bioCount').textContent);
+      f.location.value = 'Albacete'; f.website.value = 'ana.example/blog'; q('#accentPicker input[value=teal]').checked = true;
+      q('#profileForm').requestSubmit(); await w(150);
+      T('guarda perfil', !d.open && q('.profile-head h1').textContent === 'Ana <b>García</b>' && !q('.profile-head h1 b'));
+      T('título con nombre', document.title.startsWith('Ana <b>García</b> (@Ana)'), document.title);
+      T('@ y pronombres', q('.profile-handle').textContent.includes('@Ana') && q('.pronouns').textContent === 'ella');
+      const a = q('.profile-facts a');
+      T('web segura', a.href === 'https://ana.example/blog' && a.textContent === 'ana.example/blog' && a.rel.includes('nofollow') && a.rel.includes('noopener'), a.outerHTML);
+      T('ubicación', q('.profile-facts').textContent.includes('Albacete'));
+      T('color', q('#profileCard').style.getPropertyValue('--c') === 'var(--teal)');
+      T('bio escapada', q('.profile-bio').textContent === 'Nueva <i>bio</i>' && !q('.profile-bio i'));
+      q('[data-profile-edit]').click(); f.display_name.value = 'Otro';
+      q('#profileDialog .composer-actions [data-close]').click();
+      T('cancelar no cambia', !d.open && q('.profile-head h1').textContent === 'Ana <b>García</b>');
+      q('[data-profile-edit]').click(); API.__fail('setProfile'); q('#profileForm').requestSubmit(); await w(); API.__fail(null);
+      T('error visible', d.open && q('#profileError').textContent !== '');
+      d.close();
+      setFile(q('#coverInput'), new File([new Uint8Array(9)], 'c.png', { type: 'image/png' })); await w(150);
+      T('portada', !!q('.profile-cover img'));
+      q('[data-cover-remove]').click(); await w(100);
+      T('quita portada', !q('.profile-cover img'));
+    },
+    async names() {
+      await w(450);
+      const who = q('.thread[data-id$="000000000000"] .thread-meta .who');
+      T('nombre visible', who.querySelector('.who-name').textContent === 'José <b>Pérez</b>' && !who.querySelector('.who-name b'));
+      T('@ al lado', who.querySelector('.handle').textContent === '@Pepe' && who.getAttribute('href') === 'perfil.html?u=Pepe');
+      T('placeholder con nombre', q('#quickBody').placeholder.includes('Ana'));
+    },
+    async header() {
+      await w(450);
+      const acc = q('.top-actions .account-btn');
+      T('cuenta en cabecera', !!acc && !acc.hidden && q('#loginLink').hidden && q('.header-publish')?.getAttribute('href') === 'index.html?publicar=1');
+      acc.click(); const m = q('.account-menu');
+      T('menú de cuenta', !m.hidden && m.querySelector('[data-my-profile]').getAttribute('href') === 'perfil.html?u=Ana' && m.textContent.includes('@Ana'));
+      document.body.click(); T('cierra menú fuera', m.hidden);
+      acc.click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); T('cierra menú con Esc', m.hidden);
+      acc.click(); m.querySelector('[data-signout]').click(); await w(250);
+      T('cierra sesión', m.hidden && !q('#loginLink').hidden && acc.hidden);
+    },
+    async headerAnon() {
+      await w(450);
+      T('entrar en cabecera', !q('#loginLink').hidden && q('#loginLink').getAttribute('href') === 'index.html?entrar=1' && !!q('.header-publish'));
+      T('sin cuenta anónimo', q('.top-actions .account-btn').hidden);
     },
     async profileNone() { await w(400); T('no existe', q('.profile-card .empty b').textContent.includes('nadie')); T('sin lista', q('#profilePosts').hidden); },
     async extras() {
@@ -333,7 +384,7 @@
       area.dispatchEvent(new Event('input', { bubbles: true })); await w(280);
       T('sugerencias', qa('.mention-box [role=option]').length === 2, qa('.mention-box [role=option]').length);
       area.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-      T('flechas', q('.mention-box [aria-selected=true] span:last-child')?.textContent === 'Pedro');
+      T('flechas', q('.mention-box [aria-selected=true] .handle')?.textContent === '@Pedro');
       area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await w(20);
       T('inserta mención', area.value === 'hola @Pedro ' && !q('.mention-box'), area.value);
       area.value = '@Zz'; area.setSelectionRange(3, 3); area.dispatchEvent(new Event('input', { bubbles: true })); await w(280); T('sin sugerencias', !q('.mention-box'));
@@ -429,7 +480,7 @@
       T('sigue', fb.getAttribute('aria-pressed') === 'true' && fb.textContent === 'Siguiendo');
       q('[data-feed=following]').click(); await w(200);
       T('pestaña siguiendo', q('[data-feed=following]').getAttribute('aria-pressed') === 'true' && q('[data-sort=hot]').getAttribute('aria-pressed') === 'false');
-      T('feed siguiendo', qa('.thread').length > 0 && qa('.thread .thread-meta a.who').every((a) => a.textContent === 'Pepe'));
+      T('feed siguiendo', qa('.thread').length > 0 && qa('.thread .thread-meta a.who').every((a) => a.getAttribute('href') === 'perfil.html?u=Pepe'));
       T('sin chips en siguiendo', q('#catChips').hidden);
       q('#catChips [data-cat=motor]').click(); await w(150);
       T('mesa vuelve a para ti', q('[data-feed=following]').getAttribute('aria-pressed') === 'false');

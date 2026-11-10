@@ -246,6 +246,59 @@ body:not(.signed-in) #catChips { display: none; }
 }
 .install-btn { justify-self: start; margin-top: 12px; }
 
+/* ---------- Nombre y @usuario ---------- */
+a.who, span.who { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; max-width: 100%; }
+.who-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handle { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.who:hover .handle { color: var(--muted); }
+.follow-list .who, .leaders .who { display: flex; flex-direction: column; gap: 0; }
+.reply-body header { flex-wrap: wrap; row-gap: 0; min-width: 0; }
+.reply, .reply-body, .reply-form { min-width: 0; }
+.mention-box .who-name { font-weight: 700; }
+.mention-box .handle { font-size: .86rem; }
+
+/* ---------- Perfil personalizado ---------- */
+.profile-card { position: relative; padding-top: 0; overflow: hidden; --c: var(--tomato); }
+.profile-cover { height: 150px; margin: 0 -28px; background: var(--c); border-bottom: 2px solid var(--line); }
+.profile-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.profile-card .profile-head { align-items: flex-end; margin-top: -42px; }
+.profile-card .profile-head .avatar { width: 96px; height: 96px; border: 4px solid var(--card); box-shadow: 0 0 0 2px var(--line); }
+.profile-id { min-width: 0; padding-top: 48px; }
+.profile-id h1 { font-size: clamp(1.7rem, 5vw, 2.6rem); line-height: 1.05; }
+.profile-handle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; }
+.pronouns { padding: 1px 9px; border: 1.5px solid var(--hair); border-radius: 99px; font-size: .82rem; }
+.profile-card .follow-btn { align-self: flex-end; }
+.profile-card .profile-meta { margin-top: 14px; }
+.profile-card .profile-meta:empty { display: none; }
+.profile-card .profile-bio { margin-top: 12px; }
+.profile-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 12px; color: var(--muted); font-size: .94rem; }
+.profile-facts li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.profile-facts svg { width: 17px; height: 17px; flex: none; }
+.profile-facts a { color: var(--accent-text); font-weight: 600; overflow-wrap: anywhere; }
+.accent-field { border: 0; margin: 12px 0 0; padding: 0; }
+.accent-field legend { font-weight: 700; padding: 0; margin-bottom: 6px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch { position: relative; width: 40px; height: 40px; border-radius: 50%; background: var(--c); border: 2px solid var(--line); cursor: pointer; }
+.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.swatch:has(input:checked) { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--ink); }
+.swatch:has(input:focus-visible) { outline: 3px solid var(--accent-text); outline-offset: 3px; }
+.field small { font-weight: 500; color: var(--muted); margin-left: 6px; }
+
+/* ---------- Cuenta en la cabecera (Perfil y Tendencias) ---------- */
+.account-menu { position: fixed; z-index: 40; top: 76px; right: max(16px, calc((100vw - 1200px) / 2 + 24px)); display: grid; min-width: 220px; padding: 6px; background: var(--card); border: 2px solid var(--line); border-radius: 14px; box-shadow: 6px 6px 0 var(--shadow); }
+.account-menu a, .account-menu button { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; text-align: left; font-weight: 600; text-decoration: none; }
+.account-menu a:hover, .account-menu button:hover { background: var(--sunk); }
+.account-menu [data-signout] { color: var(--accent-text); }
+.account-menu-name { display: grid; padding: 8px 12px 10px; border-bottom: 2px dashed var(--hair); margin-bottom: 4px; }
+.account-menu-name span { color: var(--muted); font-size: .88rem; }
+@media (max-width: 720px) {
+  .header-publish { display: none; }
+  .profile-cover { height: 110px; margin: 0 -20px; }
+  .profile-card .profile-head .avatar { width: 80px; height: 80px; }
+  .profile-card .follow-btn { margin-left: 0; }
+  .account-menu { top: 120px; left: 16px; right: 16px; }
+}
+
 /* Páginas legales y de error */
 .doc { width: min(760px, 100%); margin-inline: auto; padding: 56px 24px 88px; }
 .doc h1 { font-size: clamp(2.4rem, 7vw, 4rem); margin-bottom: 8px; }

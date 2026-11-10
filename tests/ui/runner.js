@@ -35,6 +35,12 @@ const STEPS = [
   { name: 'mobile', url: `perfil.html?u=Pepe`, width: 360 },
   { name: 'mobile', url: `index.html?hilo=${T5}`, width: 360, setup: ana },
   { name: 'touch', url: 'index.html', width: 360 },
+  { name: 'names', url: 'index.html' },
+  { name: 'header', url: 'tendencias.html' },
+  { name: 'header', url: 'perfil.html?u=Pepe', setup: ana },
+  { name: 'mobile', url: 'perfil.html?u=Ana', width: 360, setup: ana },
+  { name: 'headerAnon', url: 'perfil.html?u=Pepe', setup: anon },
+  { name: 'mobile', url: 'tendencias.html', width: 360 },
   { name: 'pwa', url: 'index.html' },
   { name: 'images', url: 'index.html' },
 ];

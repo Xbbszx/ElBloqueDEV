@@ -44,7 +44,7 @@
     return `<article class="post" data-id="${esc(p.id)}" style="--c:var(${color});animation-delay:${Math.min(i, 8) * 30}ms">
       <div class="post-rank" aria-label="Puesto ${i + 1}">${i + 1}</div>
       <div>
-        <div class="post-meta">${avatar(p.author, p.author_avatar)}${userLink(p.author)}<span>· ${ago(p.created_at)}</span>${p.edited_at ? '<span class="edited">editado</span>' : ''}<span class="tag">${esc(name)}</span></div>
+        <div class="post-meta">${avatar(p.author, p.author_avatar)}${userLink(p.author, p.author_name)}<span>· ${ago(p.created_at)}</span>${p.edited_at ? '<span class="edited">editado</span>' : ''}<span class="tag">${esc(name)}</span></div>
         ${p.title ? `<a class="post-title" href="${url}">${esc(p.title)}</a>` : ''}
         <p class="post-text${p.title ? '' : ' post-main'}">${linkText(esc(p.body))}</p>
         ${p.image_path ? imageHTML(p.image_path) : ''}
@@ -109,7 +109,7 @@
     if (!API.configured) return;
     API.leaders().then((list) => {
       $('#leaders').innerHTML = list.length
-        ? list.map((l, i) => `<li><span class="rank">${i + 1}</span>${avatar(l.username)}<div>${userLink(l.username)}</div><span class="karma">${fmt(l.points)}</span></li>`).join('')
+        ? list.map((l, i) => `<li><span class="rank">${i + 1}</span>${avatar(l.username, l.avatar_path)}<div>${userLink(l.username, l.display_name)}</div><span class="karma">${fmt(l.points)}</span></li>`).join('')
         : '<li class="no-replies">El puesto número uno sigue libre.</li>';
     }).catch(() => {});
   }
