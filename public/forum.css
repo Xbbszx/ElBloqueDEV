@@ -271,6 +271,7 @@ a.who:hover .handle { color: var(--muted); }
 .profile-card .profile-meta { margin-top: 14px; }
 .profile-card .profile-meta:empty { display: none; }
 .profile-card .profile-bio { margin-top: 12px; }
+.profile-facts, .follow-list { list-style: none; padding: 0; margin-left: 0; }
 .profile-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 12px; color: var(--muted); font-size: .94rem; }
 .profile-facts li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .profile-facts svg { width: 17px; height: 17px; flex: none; }
@@ -283,6 +284,30 @@ a.who:hover .handle { color: var(--muted); }
 .swatch:has(input:checked) { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--ink); }
 .swatch:has(input:focus-visible) { outline: 3px solid var(--accent-text); outline-offset: 3px; }
 .field small { font-weight: 500; color: var(--muted); margin-left: 6px; }
+
+/* Controles sobre la portada y el avatar */
+.profile-cover { position: relative; }
+.cover-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 8px; }
+.overlay-btn { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border: 1.5px solid rgb(255 255 255 / .4); border-radius: 99px; background: rgb(20 16 10 / .58); color: #fff; font-size: .88rem; font-weight: 700; backdrop-filter: blur(6px); cursor: pointer; transition: background-color .14s ease; }
+.overlay-btn:hover, .overlay-btn:focus-within { background: rgb(20 16 10 / .82); }
+.overlay-btn:focus-within { outline: 3px solid var(--mustard); outline-offset: 2px; }
+.overlay-btn.icon-only { width: 40px; padding: 0; justify-content: center; }
+.overlay-btn svg { width: 18px; height: 18px; }
+.avatar-wrap { position: relative; flex: none; }
+.avatar-edit { position: absolute; right: -4px; bottom: 4px; display: grid; place-items: center; width: 38px; height: 38px; border: 2px solid var(--line); border-radius: 50%; background: var(--tomato); color: var(--on-color); box-shadow: 2px 2px 0 var(--shadow); cursor: pointer; transition: transform .14s ease; }
+.avatar-edit:hover { transform: scale(1.08); }
+.avatar-edit:focus-within { outline: 3px solid var(--accent-text); outline-offset: 2px; }
+.avatar-edit svg { width: 18px; height: 18px; }
+.photo-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; background: var(--sunk); border-radius: 12px; color: var(--muted); font-size: .9rem; }
+@media (max-width: 720px), (pointer: coarse) {
+  .overlay-btn { min-height: 44px; }
+  .overlay-btn.icon-only { width: 44px; }
+  .avatar-edit { width: 44px; height: 44px; right: -6px; bottom: 0; }
+}
+@media (max-width: 420px) {
+  .overlay-btn span { display: none; }
+  .overlay-btn { width: 44px; padding: 0; justify-content: center; }
+}
 
 /* ---------- Cuenta en la cabecera (Perfil y Tendencias) ---------- */
 .account-menu { position: fixed; z-index: 40; top: 76px; right: max(16px, calc((100vw - 1200px) / 2 + 24px)); display: grid; min-width: 220px; padding: 6px; background: var(--card); border: 2px solid var(--line); border-radius: 14px; box-shadow: 6px 6px 0 var(--shadow); }

@@ -18,6 +18,8 @@
     pin: svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>'),
     link: svg('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
     cal: svg('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),
+    camera: svg('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/>'),
+    close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   };
   const ERRORS = {
     INVALID_NAME: 'El nombre puede tener hasta 40 caracteres.',
@@ -72,9 +74,17 @@
     const card = $('#profileCard');
     card.style.setProperty('--c', `var(--${ACCENTS.includes(p.accent) ? p.accent : 'tomato'})`);
     card.innerHTML = `
-      <div class="profile-cover">${p.cover_path ? `<img src="${esc(API.mediaUrl(p.cover_path))}" alt="">` : ''}</div>
+      <div class="profile-cover">${p.cover_path ? `<img src="${esc(API.mediaUrl(p.cover_path))}" alt="">` : ''}
+        ${p.is_me ? `<div class="cover-tools">
+          <label class="overlay-btn">${ICON.camera}<span>${p.cover_path ? 'Cambiar portada' : 'Añadir portada'}</span><input class="sr" id="coverInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+          ${p.cover_path ? `<button class="overlay-btn icon-only" type="button" data-cover-remove aria-label="Quitar portada" title="Quitar portada">${ICON.close}</button>` : ''}
+        </div>` : ''}
+      </div>
       <div class="profile-head">
-        ${avatar(p.username, p.avatar_path)}
+        <div class="avatar-wrap">
+          ${avatar(p.username, p.avatar_path)}
+          ${p.is_me ? `<label class="avatar-edit" title="Cambiar foto de perfil"><span class="sr">Cambiar foto de perfil</span>${ICON.camera}<input class="sr" id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>` : ''}
+        </div>
         <div class="profile-id">
           <h1>${esc(name)}</h1>
           <p class="profile-handle">@${esc(p.username)}${p.pronouns ? `<span class="pronouns">${esc(p.pronouns)}</span>` : ''}</p>
@@ -91,12 +101,6 @@
         ${p.website ? websiteHTML(p.website) : ''}
         <li>${ICON.cal}<span>En la mesa desde ${esc(since)}</span></li>
       </ul>
-      ${p.is_me ? `<div class="photo-tools">
-        <label class="link-btn photo-label">Cambiar foto<input class="sr" id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
-        ${p.avatar_path ? '<button class="link-btn" type="button" data-photo-remove>Quitar foto</button>' : ''}
-        <label class="link-btn photo-label">Cambiar portada<input class="sr" id="coverInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
-        ${p.cover_path ? '<button class="link-btn" type="button" data-cover-remove>Quitar portada</button>' : ''}
-      </div>` : ''}
       <dl class="stats">
         <div><dt>Hilos</dt><dd>${fmt(p.threads)}</dd></div>
         <div><dt>Respuestas</dt><dd>${fmt(p.replies)}</dd></div>
@@ -183,6 +187,7 @@
     f.location.value = p.location || '';
     f.website.value = p.website || '';
     $$('[name=accent]').forEach((r) => { r.checked = r.value === (p.accent || 'tomato'); });
+    $('[data-photo-remove]').hidden = !p.avatar_path;
     $('#profileError').textContent = '';
     updateBioCount();
     dlg.showModal();
@@ -270,6 +275,7 @@
     try {
       await API.setAvatar(path);
       state.profile.avatar_path = path;
+      $('[data-photo-remove]').hidden = !path;
       renderCard();
       toast(path ? 'Foto actualizada.' : 'Foto eliminada.');
     } catch (e) { toast('No se ha podido cambiar la foto.'); }

@@ -399,7 +399,10 @@
       setFile(q('#photoInput'), new File([new Uint8Array(3e6)], 'g.png', { type: 'image/png' })); await w(120); T('foto corrupta rechazada', toast().includes('No se ha podido'), toast());
       setFile(q('#photoInput'), new File(['x'], 'g.txt', { type: 'text/plain' })); await w(30); T('no imagen rechazada', toast().includes('Solo se admiten'), toast());
       setFile(q('#photoInput'), new File([new Uint8Array(9)], 'p.png', { type: 'image/png' })); await w(150); T('foto puesta', !!q('.profile-head img.avatar'));
-      q('[data-photo-remove]').click(); await w(100); T('foto quitada', !q('.profile-head img.avatar') && !q('[data-photo-remove]'));
+      q('[data-profile-edit]').click(); T('quitar foto en edición', !q('[data-photo-remove]').hidden);
+      q('[data-photo-remove]').click(); await w(100); T('foto quitada', !q('.profile-head img.avatar') && q('[data-photo-remove]').hidden);
+      q('#profileDialog').close();
+      T('controles sobre la imagen', !!q('.avatar-wrap .avatar-edit #photoInput') && !!q('.profile-cover .cover-tools #coverInput'));
     },
     async seo() {
       await w(100);
