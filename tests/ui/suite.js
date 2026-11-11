@@ -103,8 +103,23 @@
       rf().elements.text.value = 'Una respuesta #tema'; rf().requestSubmit(); await w(200);
       T('responde', qa(`${sel} .reply`).length === 1 && q(`${sel} .stat`).textContent.trim() === '1');
       T('hashtag en respuesta', !!q(`${sel} .reply .hashtag`));
-      q(`${sel} .reply [data-act=delete-reply]`).click(); await w(200); T('borra respuesta', qa(`${sel} .reply`).length === 0 && q(`${sel} .stat`).textContent.trim() === '0');
-      q(`${sel} [data-act=delete-thread]`).click(); await w(250); T('borra hilo', !q(sel));
+      q(`${sel} .reply [data-act=delete-reply]`).click(); await w(30);
+      const cd = q('#confirmDialog');
+      T('confirmación propia', cd.open && q('#confirmTitle').textContent === '¿Te retractas?' && document.activeElement.id === 'confirmCancel');
+      q('#confirmCancel').click(); await w(80);
+      T('cancelar no borra', !cd.open && qa(`${sel} .reply`).length === 1);
+      q(`${sel} .reply [data-act=delete-reply]`).click(); await w(30);
+      cd.dispatchEvent(new Event('cancel')); cd.close(); await w(80);
+      T('Esc no borra', qa(`${sel} .reply`).length === 1 && !cd.open);
+      q(`${sel} .reply [data-act=delete-reply]`).click(); await w(30);
+      q(`${sel} .reply [data-act=delete-reply]`).click(); await w(30);
+      q('#confirmCancel').click(); await w(80);
+      T('doble apertura no borra', qa(`${sel} .reply`).length === 1);
+      q(`${sel} .reply [data-act=delete-reply]`).click(); await w(30);
+      q('#confirmOk').click(); await w(200); T('borra respuesta', qa(`${sel} .reply`).length === 0 && q(`${sel} .stat`).textContent.trim() === '0');
+      q(`${sel} [data-act=delete-thread]`).click(); await w(30);
+      T('confirmación de hilo', q('#confirmDialog').open && q('#confirmOk').textContent === 'Sí, retirarlo');
+      q('#confirmOk').click(); await w(250); T('borra hilo', !q(sel));
 
       // Denuncia
       const other = q('.thread').dataset.id, os = `.thread[data-id="${other}"]`;
@@ -137,7 +152,7 @@
       const mf = q(`${ms} [data-reply]`); mf.elements.text.value = 'de mod'; mf.requestSubmit(); await w(200);
       q(`${ms} [data-act=hide-reply]`).click(); await w(200); T('oculta respuesta', !!q(`${ms} .reply.is-hidden`));
       q(`${ms} [data-act=unhide-reply]`).click(); await w(200); T('restaura respuesta', !q(`${ms} .reply.is-hidden`));
-      q(`${ms} .reply [data-act=delete-reply]`).click(); await w(200);
+      q(`${ms} .reply [data-act=delete-reply]`).click(); await w(30); q('#confirmOk').click(); await w(200);
       q('#accountBtn').click(); q('#reportsBtn').click(); await w(150); const qd = q('#queueDialog');
       T('cola abierta', qd.open && qa('.queue-item').length === 1, qa('.queue-item').length);
       q('.queue-item [data-queue=hide]').click(); await w(250);

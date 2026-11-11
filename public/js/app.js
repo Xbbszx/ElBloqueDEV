@@ -687,6 +687,16 @@
     if (!b) return;
     const item = b.closest('.queue-item');
     const { report, kind, content, author } = item.dataset;
+    if (b.dataset.queue === 'ban') {
+      const who = item.querySelector('.who')?.textContent || 'esta persona';
+      const sure = await askConfirm({
+        title: `¿Echamos a ${who} del bar?`,
+        text: 'Se ocultará este contenido y su cuenta quedará suspendida: no podrá publicar, responder ni votar hasta que la readmitáis.',
+        ok: 'Sí, a la calle',
+        icon: 'door',
+      });
+      if (!sure) return;
+    }
     try {
       if (b.dataset.queue !== 'dismiss') await API.moderate(kind, content, 'hide');
       if (b.dataset.queue === 'ban') await API.ban(author, true);
@@ -696,6 +706,40 @@
       loadThreads();
     } catch (err) { toast(errorText(err)); }
   });
+
+  /* ---------- Confirmaciones con el estilo de la casa ---------- */
+  const confirmDlg = $('#confirmDialog');
+  const CONFIRM_ICONS = {
+    trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>',
+    door: '<svg viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l5-5-5-5M15 12H3"/></svg>',
+  };
+  // Solo el botón de aceptar confirma; «Mejor no», Esc o un clic fuera cancelan.
+  // Hay una única confirmación pendiente a la vez: abrir otra cancela la anterior,
+  // así una respuesta nunca se aplica a una acción distinta de la que se preguntó.
+  let confirmResolve = null;
+  function settleConfirm(value) {
+    if (!confirmResolve) return;
+    const resolve = confirmResolve;
+    confirmResolve = null;
+    if (confirmDlg.open) confirmDlg.close();
+    resolve(value);
+  }
+  $('#confirmOk').addEventListener('click', () => settleConfirm(true));
+  $('#confirmCancel').addEventListener('click', () => settleConfirm(false));
+  confirmDlg.addEventListener('cancel', () => settleConfirm(false));
+  confirmDlg.addEventListener('close', () => settleConfirm(false));
+
+  function askConfirm({ title, text, ok, cancel = 'Mejor no', icon = 'trash' }) {
+    settleConfirm(false);
+    $('#confirmTitle').textContent = title;
+    $('#confirmText').textContent = text;
+    $('#confirmOk').textContent = ok;
+    $('#confirmCancel').textContent = cancel;
+    $('#confirmIcon').innerHTML = CONFIRM_ICONS[icon];
+    confirmDlg.showModal();
+    $('#confirmCancel').focus();
+    return new Promise((resolve) => { confirmResolve = resolve; });
+  }
 
   /* ---------- Acciones en hilos ---------- */
   async function handleAct(action, card, btn) {
@@ -733,14 +777,25 @@
 
     try {
       if (action === 'delete-thread') {
-        if (!confirm('¿Eliminar este hilo? No se puede deshacer.')) return undefined;
+        const sure = await askConfirm({
+          title: '¿Retiramos este hilo de la mesa?',
+          text: 'Se irá con sus respuestas, sus votos y su encuesta. Esto no tiene vuelta atrás, ni pidiendo otra ronda.',
+          ok: 'Sí, retirarlo',
+        });
+        if (!sure) return undefined;
         await API.deleteMine('thread', id);
         toast('Hilo eliminado.');
         if (state.single) return leaveSingle();
         loadThreads();
         refreshStats();
       } else if (action === 'delete-reply') {
-        if (!confirm('¿Eliminar esta respuesta?')) return undefined;
+        const sure = await askConfirm({
+          title: '¿Te retractas?',
+          text: 'Tu respuesta desaparecerá del hilo y no se puede recuperar. Lo dicho, dicho estaba.',
+          ok: 'Sí, retirarla',
+          cancel: 'Me lo quedo',
+        });
+        if (!sure) return undefined;
         await API.deleteMine('reply', replyId);
         t.reply_count = Math.max(0, t.reply_count - 1);
         toast('Respuesta eliminada.');

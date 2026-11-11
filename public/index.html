@@ -321,6 +321,16 @@
     <div class="queue-list" id="queue"></div>
   </dialog>
 
+  <dialog id="confirmDialog" class="composer confirm" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+    <span class="confirm-sticker" id="confirmIcon" aria-hidden="true"></span>
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText"></p>
+    <div class="composer-actions">
+      <button class="btn btn-ghost" id="confirmCancel" type="button">Mejor no</button>
+      <button class="btn btn-primary" id="confirmOk" type="button"></button>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>

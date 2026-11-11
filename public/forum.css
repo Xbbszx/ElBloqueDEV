@@ -309,6 +309,16 @@ a.who:hover .handle { color: var(--muted); }
   .overlay-btn { width: 44px; padding: 0; justify-content: center; }
 }
 
+/* ---------- Confirmaciones ---------- */
+.confirm { width: min(420px, calc(100% - 32px)); text-align: center; }
+.confirm h2 { font-size: 1.6rem; margin-top: 14px; }
+.confirm p { margin-top: 8px; color: var(--muted); }
+.confirm .composer-actions { justify-content: center; margin-top: 22px; flex-wrap: wrap; }
+.confirm-sticker { display: inline-grid; place-items: center; width: 68px; height: 68px; border: 2px solid var(--line); border-radius: 20px; background: var(--tomato); color: var(--on-color); box-shadow: 4px 4px 0 var(--shadow); transform: rotate(-6deg); }
+.confirm-sticker svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.confirm[open] .confirm-sticker { animation: wobble .5s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes wobble { from { transform: rotate(8deg) scale(.6); } }
+
 /* ---------- Cuenta en la cabecera (Perfil y Tendencias) ---------- */
 .account-menu { position: fixed; z-index: 40; top: 76px; right: max(16px, calc((100vw - 1200px) / 2 + 24px)); display: grid; min-width: 220px; padding: 6px; background: var(--card); border: 2px solid var(--line); border-radius: 14px; box-shadow: 6px 6px 0 var(--shadow); }
 .account-menu a, .account-menu button { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; text-align: left; font-weight: 600; text-decoration: none; }
