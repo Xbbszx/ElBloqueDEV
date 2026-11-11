@@ -80,6 +80,7 @@ window.API = (() => {
     voteReply: (reply, value) => rpc('vote_reply', { p_reply: reply, p_value: value }),
     react: (thread, target, reaction) => rpc('toggle_reaction', { p_thread: thread, p_target: target, p_reaction: reaction }),
     extras: (thread) => rpc('get_thread_extras', { p_thread: thread }),
+    threadPolls: (ids) => rpc('thread_polls', { p_threads: ids }),
     searchUsers: (prefix) => rpc('search_users', { p_prefix: prefix }),
     setAvatar: (path) => rpc('set_my_avatar', { p_path: path }),
     feed: (feed, limit, offset) => rpc('feed_threads', { p_feed: feed, p_limit: limit, p_offset: offset }),

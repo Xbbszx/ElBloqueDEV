@@ -7,7 +7,7 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 ### 1. Supabase
 
 1. Crea un proyecto en [supabase.com](https://supabase.com), preferiblemente en una región de la UE.
-2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql` y por último `supabase/007_fotos.sql`.
+2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql` y por último `supabase/008_encuestas.sql`.
 3. En **Authentication > Sign In / Providers > Email**, deja activado **Confirm email**.
 4. En **Authentication > Providers/Policies**, sube la longitud mínima de contraseña a 8 y activa la protección contra contraseñas filtradas si tu plan la incluye.
 5. En **Project Settings > Auth > SMTP**, configura un proveedor de correo propio. El de serie solo admite unos pocos correos por hora y no sirve para producción.

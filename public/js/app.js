@@ -69,7 +69,7 @@
     me: null, sort: 'hot', cat: null, q: '', single: null,
     threads: [], hasMore: false, loading: true, error: false, stats: null, poll: null,
     open: new Set(), replies: {}, requestId: 0, reportTarget: null,
-    feed: 'all', saved: new Set(),
+    feed: 'all', saved: new Set(), polls: {},
     extras: {}, pendingImg: {}, replySort: {}, seen: FP.storeGet('seen', {}), editing: null,
     quoting: {}, flash: location.hash.startsWith('#r-') ? location.hash.slice(3) : null, flashed: false,
   };
@@ -144,7 +144,7 @@
   }
 
   function threadPollHTML(t) {
-    const p = state.extras[t.id]?.poll;
+    const p = state.polls[t.id] ?? state.extras[t.id]?.poll;
     if (!p) return '';
     const voted = p.my_vote !== null;
     const total = voted ? p.options.reduce((s, o) => s + o.votes, 0) : 0;
@@ -244,7 +244,7 @@
         ${t.title ? `<h3><button class="thread-title" type="button" data-toggle aria-expanded="${isOpen}">${esc(t.title)}</button></h3>` : ''}
         <p class="excerpt">${linkText(esc(t.body))}</p>
         ${t.image_path ? imageHTML(t.image_path) : ''}
-        ${isOpen ? threadPollHTML(t) : ''}
+        ${threadPollHTML(t)}
         <div class="t-actions">
           <button class="stat" type="button" data-toggle aria-expanded="${isOpen}" aria-label="${plural(t.reply_count, 'respuesta', 'respuestas')}">${ICON.chat}${fmt(t.reply_count)}</button>
           <span class="vote">${voteHTML(t)}</span>
@@ -434,6 +434,7 @@
         loadReplies(state.single);
       }
       renderFeed();
+      loadPolls(page.map((t) => t.id));
     } catch (e) {
       if (req !== state.requestId) return;
       state.loading = false;
@@ -447,7 +448,10 @@
     delete state.replies[id];
     const [replies, extras] = await Promise.allSettled([API.listReplies(id), API.extras(id)]);
     state.replies[id] = replies.status === 'fulfilled' ? replies.value : null;
-    if (extras.status === 'fulfilled') state.extras[id] = extras.value;
+    if (extras.status === 'fulfilled') {
+      state.extras[id] = extras.value;
+      if (extras.value?.poll) state.polls[id] = extras.value.poll;
+    }
     const seenThread = findThread(id);
     if (seenThread && replies.status === 'fulfilled') markSeen(seenThread);
     rerenderCard(id);
@@ -455,6 +459,17 @@
       const el = document.getElementById(`r-${state.flash}`);
       if (el) { state.flashed = true; el.scrollIntoView({ block: 'center' }); }
     }
+  }
+
+  // Encuestas de todos los hilos de la página en una sola consulta, para verlas sin abrir el hilo.
+  async function loadPolls(ids) {
+    const want = ids.filter((id) => !(id in state.polls));
+    if (!want.length) return;
+    try {
+      const rows = await API.threadPolls(want);
+      want.forEach((id) => { if (!(id in state.polls)) state.polls[id] = null; });
+      rows.forEach((r) => { state.polls[r.thread_id] = r.poll; rerenderCard(r.thread_id); });
+    } catch (e) { /* sin la función de la base de datos, la encuesta sale al abrir el hilo */ }
   }
 
   function markSeen(t) {
@@ -1044,7 +1059,11 @@
     if (tpoll) {
       if (!requireAuth()) return undefined;
       API.votePoll(Number(tpoll.dataset.tpoll))
-        .then((p) => { state.extras[card.dataset.id].poll = p; rerenderCard(card.dataset.id); })
+        .then((p) => {
+          state.polls[card.dataset.id] = p;
+          if (state.extras[card.dataset.id]) state.extras[card.dataset.id].poll = p;
+          rerenderCard(card.dataset.id);
+        })
         .catch((err) => toast(errorText(err)));
       return undefined;
     }
@@ -1210,12 +1229,12 @@
         state.saved = new Set();
         renderUser();
         renderFeed();
-        if (!first) { state.replies = {}; state.extras = {}; state.open.clear(); loadThreads(); refreshSide(); }
+        if (!first) { state.replies = {}; state.extras = {}; state.polls = {}; state.open.clear(); loadThreads(); refreshSide(); }
         return;
       }
       // Recarga lo que depende del usuario: sus votos y acciones disponibles.
       refreshMe().then(() => {
-        if (!first) { state.replies = {}; state.extras = {}; state.open.clear(); }
+        if (!first) { state.replies = {}; state.extras = {}; state.polls = {}; state.open.clear(); }
         loadThreads();
         refreshSide();
         refreshSaved();

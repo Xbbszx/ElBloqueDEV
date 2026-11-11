@@ -19,6 +19,7 @@
     p.my_vote = o; p.options.forEach((x) => { x.votes = x.id === o ? 1 : 0; });
     return JSON.parse(JSON.stringify(p));
   };
+  API.threadPolls = async (ids) => ids.filter((id) => polls[id]).map((id) => ({ thread_id: id, poll: JSON.parse(JSON.stringify(polls[id])) }));
   API.extras = async (id) => ({ poll: polls[id] ? JSON.parse(JSON.stringify(polls[id])) : null, reactions: JSON.parse(JSON.stringify(reactions[id] || [])) });
   API.react = async (th, target, reaction) => {
     const l = (reactions[th] ||= []); const i = l.findIndex((x) => x.target === target && x.reaction === reaction);

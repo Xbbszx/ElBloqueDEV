@@ -371,9 +371,11 @@
       T('publica completo', !q('#composer').open && FP.storeGet('draft.composer', 'nada') === 'nada');
       const nid = window.__lastThread, S1 = `.thread[data-id="${nid}"]`;
       T('imagen de hilo', !!q(`${S1} .post-img img`));
+      T('encuesta sin abrir el hilo', qa(`${S1} [data-tpoll]`).length === 2 && !q(S1).classList.contains('open'));
+      q(`${S1} [data-tpoll]`).click(); await w();
+      T('vota sin abrir', q(`${S1} .thread-poll`).textContent.includes('100%') && !q(S1).classList.contains('open'));
       q(`${S1} .thread-title`).click(); await w(150);
-      T('encuesta visible', qa(`${S1} [data-tpoll]`).length === 2);
-      q(`${S1} [data-tpoll]`).click(); await w(); T('vota encuesta hilo', q(`${S1} .thread-poll`).textContent.includes('100%'));
+      T('encuesta al abrir', qa(`${S1} .thread-poll`).length === 1 && q(`${S1} .thread-poll`).textContent.includes('100%'));
       q(`${S1} [data-act=edit-thread]`).click(); await w(30);
       T('edición hilo con título', !q('#editTitleWrap').hidden && q('#editForm').elements.title.value === 'Hilo completo');
       q('#editForm').elements.title.value = 'abc'; q('#editForm').requestSubmit(); await w(30); T('título corto', q('#editError').textContent !== '');

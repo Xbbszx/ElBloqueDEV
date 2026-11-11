@@ -436,6 +436,18 @@ db.execute("insert into auth.users (email, raw_user_meta_data) values ('e@x.test
 ok("nombre inválido no bloquea el alta", anon.q("select public.get_profile('sinalias')")[0][0]["display_name"] is None)
 ok("ranking con columnas", anon.err("select username, points, display_name, avatar_path from public.weekly_leaders()") is None)
 
+# Encuestas en el feed
+db.execute((SUPA / "008_encuestas.sql").read_text(encoding="utf-8"))
+tp = anon.q("select thread_id, poll from public.thread_polls(%s)", ([ti, t1, qp],))
+ok("encuestas por lote", sorted(str(r[0]) for r in tp) == sorted([str(ti), str(qp)]), tp)
+ok("anon sin resultados", all(o["votes"] is None for r in tp for o in r[1]["options"]))
+mine = {str(r[0]): r[1] for r in A.q("select thread_id, poll from public.thread_polls(%s)", ([ti],))}
+ok("voto propio en lote", mine[str(ti)]["my_vote"] is not None and mine[str(ti)]["options"][0]["votes"] == 1, mine)
+M.q("select public.moderate('thread',%s,'hide')", (qp,))
+ok("oculto fuera del lote", [r[0] for r in anon.q("select thread_id from public.thread_polls(%s)", ([qp],))] == [])
+M.q("select public.moderate('thread',%s,'unhide')", (qp,))
+ok("lote limitado a 50", anon.err("select * from public.thread_polls(%s)", ([uuid.uuid4() for _ in range(80)],)) is None)
+
 # Borrado de cuenta
 A.q("select public.delete_my_post('thread',%s)", (t1,))
 ok("borrar propio limpia texto", db.execute("select title, hidden from public.threads where id=%s", (t1,)).fetchone() == ("[eliminado]", True))
