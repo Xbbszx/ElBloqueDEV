@@ -58,6 +58,9 @@ const STEPS = [
   { name: 'admin', url: 'admin.html', setup: () => { sessionStorage.mockUser = 'mod@x.test'; window.__calls = []; } },
   { name: 'adminBoss', url: 'admin.html', setup: () => { sessionStorage.mockUser = 'boss@x.test'; } },
   { name: 'adminHash', url: 'admin.html#registro', setup: () => { sessionStorage.mockUser = 'mod@x.test'; } },
+  { name: 'adminOps', url: 'admin.html', setup: () => { sessionStorage.mockUser = 'mod@x.test'; sessionStorage.removeItem('mock.views'); } },
+  { name: 'mobile', url: 'admin.html#visitas', width: 360, setup: () => { sessionStorage.mockUser = 'mod@x.test'; } },
+  { name: 'mobile', url: 'admin.html#errores', width: 360, setup: () => { sessionStorage.mockUser = 'mod@x.test'; } },
   { name: 'mobile', url: 'admin.html', width: 360, setup: () => { sessionStorage.mockUser = 'mod@x.test'; } },
   { name: 'adminLinks', url: 'index.html', setup: () => { sessionStorage.mockUser = 'jefa@x.test'; } },
   { name: 'announce', url: 'index.html', setup: () => { delete sessionStorage.mockUser; anon(); localStorage.clear(); sessionStorage.setItem('mock.announce', JSON.stringify({ id: 42, body: 'Hola <img src=x>', tone: 'party', ends_at: null })); } },
@@ -66,6 +69,10 @@ const STEPS = [
   { name: 'profileBlock', url: 'perfil.html?u=Pepe', setup: () => { ana(); sessionStorage.removeItem('mock.blocks'); } },
   { name: 'profileBlockAnon', url: 'perfil.html?u=Pepe', setup: anon },
   { name: 'mobile', url: 'perfil.html?u=Pepe', width: 360, setup: ana },
+  { name: 'monitor', url: 'index.html', setup: () => { anon(); sessionStorage.removeItem('mock.views'); sessionStorage.removeItem('mock.errors'); } },
+  { name: 'monitor', url: `index.html?hilo=${T1}` },
+  { name: 'monitor', url: 'tendencias.html' },
+  { name: 'monitor', url: 'perfil.html?u=Pepe' },
 ];
 
 const frame = document.getElementById('frame');

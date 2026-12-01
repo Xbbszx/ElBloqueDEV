@@ -859,7 +859,7 @@
       q('#wordList [data-term="gilipollas"]').click(); await w(30); q('#confirmOk').click(); await w(150);
       T('quita palabra', !q('#wordList').textContent.includes('gilipollas'));
       // Teclado en las pestañas
-      q('[data-tab=filtro]').focus(); q('.admin-tabs').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await w(100);
+      q('[data-tab=errores]').click(); await w(100); q('[data-tab=errores]').focus(); q('.admin-tabs').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await w(100);
       T('flechas en pestañas', q('[data-tab=resumen]').getAttribute('aria-selected') === 'true' && document.activeElement.dataset.tab === 'resumen');
     },
     async adminBoss() {
@@ -872,6 +872,68 @@
       q('#confirmOk').click(); await w(250);
       T('rol cambiado', calls('setRole').some((c) => c[1] === 'u-luz' && c[2] === 'moderator') && q('#userDetail').textContent.includes('Moderación'));
       q('#userDialog').close();
+    },
+    async adminOps() {
+      await w(900);
+      const views = JSON.parse(sessionStorage.getItem('mock.views') || '[]');
+      T('el panel no cuenta visitas', views.length === 0, views);
+      T('contador de fallos', !q('#errorCount').hidden && q('#errorCount').textContent === '2');
+      // Visitas
+      q('[data-tab=visitas]').click(); await w(150);
+      T('cifras de visitas', qa('#trafficTiles .stat-tile').length === 4 && q('#trafficTiles').textContent.includes('Desde el móvil') && q('#trafficTiles').textContent.includes('%'));
+      T('30 días por defecto', qa('#trafficChart .col').length === 30 && calls('adminTraffic').pop()[1] === 30);
+      T('tabla de visitas', qa('#trafficTable tbody tr').length === 30 && q('#trafficTable thead').textContent.includes('Visitas'));
+      T('páginas más vistas', q('#topPages').textContent.includes('Portada') && q('#topPages').textContent.includes('Hilos abiertos') && q('#topPages').textContent.includes('/raro<b>') && !q('#topPages li b b'));
+      T('procedencias', q('#topRefs').textContent.includes('google.com') && q('#topRefs').textContent.includes('Otras webs') && !q('#topRefs img'));
+      T('barras proporcionales', q('#topPages .rank-bar').style.getPropertyValue('--w') === '100%' && q('#topPages li:nth-child(2) .rank-bar').style.getPropertyValue('--w') === '50%');
+      const col = qa('#trafficChart .col')[29];
+      col.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      T('etiqueta en visitas', !q('#chartTip').hidden && q('#chartTip').textContent.includes('páginas vistas'), q('#chartTip').textContent);
+      q('#trafficChart').dispatchEvent(new PointerEvent('pointerleave'));
+      T('etiqueta se va', q('#chartTip').hidden);
+      q('[data-tdays="7"]').click(); await w(150);
+      T('cambia el periodo', qa('#trafficChart .col').length === 7 && calls('adminTraffic').pop()[1] === 7 && q('[data-tdays="7"]').getAttribute('aria-pressed') === 'true');
+      // Fallos
+      q('[data-tab=errores]').click(); await w(150);
+      T('fallos pendientes', qa('#errors .error-item').length === 2 && location.hash === '#errores');
+      const first = q('#errors [data-error="1"]');
+      T('fallo escapado', first.querySelector('.error-msg').textContent.includes('<b>x</b>') && !first.querySelector('.error-msg b'));
+      T('datos del fallo', first.textContent.includes('14 veces') && first.textContent.includes('Chrome 131 · Android') && first.textContent.includes('la primera'));
+      T('detalle técnico', first.querySelector('.error-tech pre').textContent.includes('render') && !q('#errors [data-error="2"] .error-tech'));
+      first.querySelector('[data-resolve]').click(); await w(150);
+      T('marca arreglado', calls('resolveClientError').some((c) => c[1] === 1) && qa('#errors .error-item').length === 1 && q('#errorCount').textContent === '1' && toast().includes('arreglado'));
+      T('botón de todos', !q('#resolveAll').hidden);
+      q('#resolveAll').click(); await w(30);
+      T('pide confirmar todos', q('#confirmDialog').open && q('#confirmTitle').textContent.includes('todos'));
+      q('#confirmOk').click(); await w(200);
+      T('todos arreglados', calls('resolveClientError').some((c) => c[1] === null) && q('#errors').textContent.includes('Ningún fallo pendiente') && q('#errorCount').hidden && q('#resolveAll').hidden, toast());
+      q('[data-eview=resolved]').click(); await w(150);
+      T('arreglados', qa('#errors .error-item').length === 3 && !q('#errors [data-resolve]') && q('#errors').textContent.includes('arreglado ') && q('#resolveAll').hidden);
+    },
+    async monitor() {
+      await w(900);
+      const views = () => JSON.parse(sessionStorage.getItem('mock.views') || '[]');
+      const errs = () => JSON.parse(sessionStorage.getItem('mock.errors') || '[]');
+      const v = views().pop();
+      const expected = location.search.includes('hilo=') ? '/hilo' : location.pathname.endsWith('tendencias.html') ? '/tendencias' : location.pathname.endsWith('perfil.html') ? '/perfil' : '/';
+      T('cuenta la visita', !!v && v.path === expected && v.entry === false && v.ref === null && typeof v.mobile === 'boolean', views());
+      if (expected !== '/') return;
+      setTimeout(() => { throw new Error('Fallo de prueba de ana@x.test en http://x.test/a.js?token=secreto'); });
+      Promise.reject(new Error('Rechazo de prueba'));
+      Promise.reject(new TypeError('Failed to fetch'));
+      window.dispatchEvent(new ErrorEvent('error', { message: 'Fallo de una extensión', filename: 'chrome-extension://abc/x.js', lineno: 1 }));
+      await w(150);
+      const e = errs();
+      T('avisa del fallo', e.length === 2, e.map((x) => x.message));
+      const f = e.find((x) => x.message.startsWith('Error: Fallo de prueba')) || {};
+      T('sin correo ni parámetros', f.message === 'Error: Fallo de prueba de [correo] en http://x.test/a.js', f.message);
+      T('dónde ha fallado', /^\/js\/suite\.js:\d+:\d+$/.test(f.source || '') && !(f.stack || '').includes(location.origin) && !(f.stack || '').includes('?v='), [f.source, f.stack]);
+      T('página y navegador', f.page === 'index.html' && / · /.test(f.browser || ''), [f.page, f.browser]);
+      T('promesa sin capturar', e.some((x) => x.message === 'Promesa sin capturar · Error: Rechazo de prueba'));
+      setTimeout(() => { throw new Error('Fallo de prueba de ana@x.test en http://x.test/a.js?token=otro'); });
+      for (let i = 0; i < 6; i++) setTimeout(() => { throw new Error(`Fallo en serie ${i}`); });
+      await w(150);
+      T('sin repetidos y con tope', errs().length === 5 && errs().filter((x) => x.message.startsWith('Error: Fallo de prueba')).length === 1, errs().length);
     },
     async adminHash() {
       await w(500);

@@ -50,6 +50,8 @@
         <button type="button" role="tab" data-tab="contenido">Contenido</button>
         <button type="button" role="tab" data-tab="anuncio">Anuncio</button>
         <button type="button" role="tab" data-tab="filtro">Filtro</button>
+        <button type="button" role="tab" data-tab="visitas">Visitas</button>
+        <button type="button" role="tab" data-tab="errores">Fallos <span class="count-pill" id="errorCount" hidden></span></button>
       </div>
 
       <section class="admin-panel" role="tabpanel" data-panel="resumen" aria-label="Resumen">
@@ -191,6 +193,40 @@
           </div>
         </div>
       </section>
+
+      <section class="admin-panel" role="tabpanel" data-panel="visitas" aria-label="Visitas" hidden>
+        <div class="admin-tools">
+          <div class="seg" role="group" aria-label="Periodo">
+            <button type="button" data-tdays="7" aria-pressed="false">7 días</button>
+            <button type="button" data-tdays="30" aria-pressed="true">30 días</button>
+            <button type="button" data-tdays="90" aria-pressed="false">90 días</button>
+          </div>
+        </div>
+        <div class="stat-grid" id="trafficTiles"></div>
+        <div class="chart-grid chart-wide" id="trafficChart"></div>
+        <details class="data-table">
+          <summary>Ver los datos en una tabla</summary>
+          <div class="table-scroll"><table id="trafficTable"></table></div>
+        </details>
+        <div class="admin-cols">
+          <div class="admin-card"><h2 class="admin-sub">Páginas más vistas</h2><ol class="rank-list" id="topPages"></ol></div>
+          <div class="admin-card"><h2 class="admin-sub">De dónde llegan</h2><ol class="rank-list" id="topRefs"></ol></div>
+        </div>
+        <p class="dialog-note">Sin cookies ni datos personales: solo se cuentan las páginas que se abren cada día. Una <b>visita</b> es una entrada al foro desde fuera (un buscador, un enlace o escribiendo la dirección). Las cifras son orientativas.</p>
+      </section>
+
+      <section class="admin-panel" role="tabpanel" data-panel="errores" aria-label="Fallos" hidden>
+        <div class="admin-tools">
+          <div class="seg" role="group" aria-label="Qué fallos ver">
+            <button type="button" data-eview="open" aria-pressed="true">Pendientes</button>
+            <button type="button" data-eview="resolved" aria-pressed="false">Arreglados</button>
+          </div>
+          <button class="btn btn-ghost" id="resolveAll" type="button" hidden>Marcar todos como arreglados</button>
+        </div>
+        <p class="dialog-note">Fallos que han tenido los navegadores de quienes usan el foro. No se guarda quién era. Si uno arreglado vuelve a pasar, regresa a pendientes.</p>
+        <ul class="error-list" id="errors"></ul>
+        <div class="more-wrap"><button class="btn btn-ghost" id="errorsMore" type="button" hidden>Cargar más</button></div>
+      </section>
     </div>
   </main>
 
@@ -244,6 +280,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
   <script src="js/config.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/monitor.js"></script>
   <script src="js/shared.js"></script>
   <script src="js/notifs.js"></script>
   <script src="js/nav.js"></script>

@@ -513,3 +513,21 @@ a.who:hover .handle { color: var(--muted); }
 .dir-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .dir-tags .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; text-decoration: none; }
 .dir-tags small { color: var(--muted); font-weight: 600; }
+
+/* ---------- Panel: visitas y fallos ---------- */
+.chart-wide { grid-template-columns: 1fr; margin-top: 12px; }
+.chart-wide .bars { height: 140px; }
+.admin-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 16px; margin-top: 18px; }
+.rank-list { list-style: none; margin: 0; padding: 0; }
+.rank-list li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--hair); }
+.rank-list li:last-child { border-bottom: 0; }
+.rank-label { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.rank-list b { font-variant-numeric: tabular-nums; }
+.rank-bar { grid-column: 1 / -1; width: var(--w); height: 8px; background: var(--tomato); border-radius: 4px; }
+.error-list { list-style: none; margin: 0; padding: 0; }
+.error-item { padding: 12px 14px; background: var(--card); border: 2px solid var(--line); border-radius: 14px; overflow-wrap: anywhere; }
+.error-item + .error-item { margin-top: 8px; }
+.error-msg { font-weight: 700; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92rem; }
+.error-tech summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.error-tech pre { margin: 0 0 8px; padding: 10px 12px; max-height: 260px; overflow: auto; background: var(--sunk); border-radius: 10px; font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.error-item .btn { margin-top: 8px; }

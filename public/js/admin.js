@@ -50,7 +50,7 @@
     btn.disabled = true;
     try { return await fn(); } finally { btn.disabled = false; }
   }
-  const state = { me: null, loaded: {}, reports: [], rview: 'open', rOffset: 0, uFilter: 'all', uOffset: 0, logOffset: 0 };
+  const state = { me: null, loaded: {}, reports: [], rview: 'open', rOffset: 0, uFilter: 'all', uOffset: 0, logOffset: 0, tDays: 30, eview: 'open', eOffset: 0 };
   const PAGE = 30;
 
   /* ---------- Diálogos ---------- */
@@ -70,6 +70,7 @@
   const confirmDlg = $('#confirmDialog');
   const ICONS = {
     trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
     door: '<svg viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l5-5-5-5M15 12H3"/></svg>',
   };
   let confirmResolve = null;
@@ -122,10 +123,11 @@
   }
 
   /* ---------- Pestañas ---------- */
-  const TABS = ['resumen', 'denuncias', 'usuarios', 'registro', 'contenido', 'anuncio', 'filtro'];
+  const TABS = ['resumen', 'denuncias', 'usuarios', 'registro', 'contenido', 'anuncio', 'filtro', 'visitas', 'errores'];
   const LOADERS = {
     resumen: loadOverview, denuncias: () => loadReports(false), usuarios: () => loadUsers(false),
     registro: () => loadLog(false), contenido: loadPolls, anuncio: loadAnnouncement, filtro: loadTerms,
+    visitas: loadTraffic, errores: () => loadErrors(false),
   };
   function showTab(name, focus) {
     const tab = TABS.includes(name) ? name : 'resumen';
@@ -163,24 +165,26 @@
       $('#tiles').innerHTML = TILES.map(([k, label]) => `<div class="stat-tile${k === 'open_reports' && o[k] ? ' warn' : ''}"><b>${fmt(o[k] || 0)}</b><span>${label}</span></div>`).join('');
       setOpenCount(o.open_reports);
       const days = o.days || [];
-      $('#charts').innerHTML = SERIES.map(([k, label]) => {
-        const max = Math.max(1, ...days.map((d) => d[k]));
-        const total = days.reduce((s, d) => s + d[k], 0);
-        const cols = days.map((d, i) => {
-          const tip = `${dayLabel(d.day, { weekday: 'short', day: 'numeric', month: 'short' })}: ${plural(d[k], label.toLowerCase().replace(/s$/, ''), label.toLowerCase())}`;
-          return `<span class="col${i < 3 ? ' tip-left' : ''}${i > days.length - 4 ? ' tip-right' : ''}" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}"><span class="bar" style="--h:${d[k] ? Math.max(4, Math.round((d[k] / max) * 100)) : 0}%"></span></span>`;
-        }).join('');
-        return `<figure class="mini-chart">
-          <figcaption><span>${label}</span><b>${fmt(total)}</b></figcaption>
-          <div class="bars" role="group" aria-label="${esc(`${label} por día`)}"><span class="bars-max" aria-hidden="true">${fmt(max)}</span>${cols}</div>
-          <div class="bars-axis" aria-hidden="true"><span>${esc(days[0] ? dayLabel(days[0].day, { day: 'numeric', month: 'short' }) : '')}</span><span>Hoy</span></div>
-        </figure>`;
-      }).join('');
+      $('#charts').innerHTML = SERIES.map(([k, label]) => barChart(days, k, label, label.toLowerCase().replace(/s$/, ''), label.toLowerCase())).join('');
       $('#daysTable').innerHTML = `<thead><tr><th scope="col">Día</th>${SERIES.map(([, l]) => `<th scope="col">${l}</th>`).join('')}</tr></thead>
         <tbody>${days.slice().reverse().map((d) => `<tr><th scope="row">${esc(dayLabel(d.day, { weekday: 'short', day: 'numeric', month: 'short' }))}</th>${SERIES.map(([k]) => `<td>${fmt(d[k])}</td>`).join('')}</tr>`).join('')}</tbody>`;
     } catch (e) {
       $('#tiles').innerHTML = `<p class="no-replies">${esc(errorText(e))}</p>`;
     }
+  }
+  // Barras por día con una sola serie; cada barra se explica al pasar el ratón o con el teclado.
+  function barChart(days, key, label, one, many) {
+    const max = Math.max(1, ...days.map((d) => d[key]));
+    const total = days.reduce((s, d) => s + d[key], 0);
+    const cols = days.map((d, i) => {
+      const tipText = `${dayLabel(d.day, { weekday: 'short', day: 'numeric', month: 'short' })}: ${plural(d[key], one, many)}`;
+      return `<span class="col${i < 3 ? ' tip-left' : ''}${i > days.length - 4 ? ' tip-right' : ''}" tabindex="0" data-tip="${esc(tipText)}" aria-label="${esc(tipText)}"><span class="bar" style="--h:${d[key] ? Math.max(4, Math.round((d[key] / max) * 100)) : 0}%"></span></span>`;
+    }).join('');
+    return `<figure class="mini-chart">
+      <figcaption><span>${esc(label)}</span><b>${fmt(total)}</b></figcaption>
+      <div class="bars" role="group" aria-label="${esc(`${label} por día`)}"><span class="bars-max" aria-hidden="true">${fmt(max)}</span>${cols}</div>
+      <div class="bars-axis" aria-hidden="true"><span>${esc(days[0] ? dayLabel(days[0].day, { day: 'numeric', month: 'short' }) : '')}</span><span>Hoy</span></div>
+    </figure>`;
   }
   // Una sola etiqueta flotante para todas las barras, al pasar el ratón o con el teclado.
   const tip = $('#chartTip');
@@ -192,10 +196,12 @@
     tip.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2))}px`;
     tip.style.top = `${r.top + window.scrollY - tip.offsetHeight - 8}px`;
   }
-  $('#charts').addEventListener('pointerover', (e) => { const c = e.target.closest('.col'); if (c) showTip(c); });
-  $('#charts').addEventListener('pointerleave', () => { tip.hidden = true; });
-  $('#charts').addEventListener('focusin', (e) => { const c = e.target.closest('.col'); if (c) showTip(c); });
-  $('#charts').addEventListener('focusout', () => { tip.hidden = true; });
+  $$('#charts, #trafficChart').forEach((el) => {
+    el.addEventListener('pointerover', (e) => { const c = e.target.closest('.col'); if (c) showTip(c); });
+    el.addEventListener('pointerleave', () => { tip.hidden = true; });
+    el.addEventListener('focusin', (e) => { const c = e.target.closest('.col'); if (c) showTip(c); });
+    el.addEventListener('focusout', () => { tip.hidden = true; });
+  });
 
   function setOpenCount(n) {
     $('#openCount').hidden = !n;
@@ -613,6 +619,107 @@
     } catch (err) { toast(errorText(err)); }
   });
 
+  /* ---------- Visitas ---------- */
+  const PAGE_NAMES = { '/': 'Portada', '/hilo': 'Hilos abiertos', '/tendencias': 'Tendencias', '/perfil': 'Perfiles' };
+  function rankList(rows, label, empty) {
+    if (!rows.length) return `<li class="no-replies">${empty}</li>`;
+    const max = Math.max(1, ...rows.map((r) => r.views));
+    return rows.map((r) => `<li><span class="rank-label">${esc(label(r))}</span><b>${fmt(r.views)}</b><span class="rank-bar" style="--w:${Math.max(2, Math.round((r.views / max) * 100))}%" aria-hidden="true"></span></li>`).join('');
+  }
+  async function loadTraffic() {
+    $('#trafficTiles').innerHTML = '<p class="no-replies">Cargando…</p>';
+    try {
+      const tr = await API.adminTraffic(state.tDays);
+      const days = tr.days || [];
+      setErrorCount(tr.errors_open);
+      const tiles = [
+        ['Páginas vistas', fmt(tr.views)], ['Visitas', fmt(tr.entries)],
+        ['Páginas al día', fmt(days.length ? Math.round(tr.views / days.length) : 0)],
+        ['Desde el móvil', `${fmt(tr.views ? Math.round((tr.mobile / tr.views) * 100) : 0)} %`],
+      ];
+      $('#trafficTiles').innerHTML = tiles.map(([label, v]) => `<div class="stat-tile"><b>${v}</b><span>${label}</span></div>`).join('');
+      $('#trafficChart').innerHTML = barChart(days, 'views', 'Páginas vistas', 'página vista', 'páginas vistas');
+      $('#trafficTable').innerHTML = `<thead><tr><th scope="col">Día</th><th scope="col">Páginas vistas</th><th scope="col">Visitas</th></tr></thead>
+        <tbody>${days.slice().reverse().map((d) => `<tr><th scope="row">${esc(dayLabel(d.day, { weekday: 'short', day: 'numeric', month: 'short' }))}</th><td>${fmt(d.views)}</td><td>${fmt(d.entries)}</td></tr>`).join('')}</tbody>`;
+      $('#topPages').innerHTML = rankList(tr.pages || [], (r) => PAGE_NAMES[r.path] || r.path, 'Todavía no hay visitas.');
+      $('#topRefs').innerHTML = rankList(tr.referrers || [], (r) => (r.host === 'otras' ? 'Otras webs' : r.host), 'Nadie ha llegado todavía desde otra web.');
+    } catch (e) {
+      $('#trafficTiles').innerHTML = `<p class="no-replies">${esc(errorText(e))}</p>`;
+    }
+  }
+  $$('[data-tdays]').forEach((b) => b.addEventListener('click', () => {
+    state.tDays = Number(b.dataset.tdays);
+    $$('[data-tdays]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    loadTraffic();
+  }));
+
+  /* ---------- Fallos ---------- */
+  function setErrorCount(n) {
+    $('#errorCount').hidden = !n;
+    $('#errorCount').textContent = n ? fmt(n) : '';
+  }
+  function errorRow(e) {
+    const facts = [plural(e.count, 'vez', 'veces'), `la última ${ago(e.last_seen)}`];
+    if (e.count > 1) facts.push(`la primera ${ago(e.first_seen)}`);
+    if (e.page) facts.push(e.page);
+    if (e.browser) facts.push(e.browser);
+    if (e.resolved_at) facts.push(`arreglado ${ago(e.resolved_at)}`);
+    const tech = [e.source, e.stack].filter(Boolean).join('\n');
+    return `<li class="error-item" data-error="${esc(e.id)}">
+      <p class="error-msg">${esc(e.message)}</p>
+      <p class="user-facts">${facts.map(esc).join(' · ')}</p>
+      ${tech ? `<details class="error-tech"><summary>Detalle técnico</summary><pre>${esc(tech)}</pre></details>` : ''}
+      ${e.resolved_at ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-resolve>Arreglado</button>'}
+    </li>`;
+  }
+  async function loadErrors(append) {
+    if (!append) { state.eOffset = 0; $('#errors').innerHTML = '<li class="no-replies">Cargando…</li>'; }
+    try {
+      const rows = await API.clientErrors(state.eview, PAGE + 1, state.eOffset);
+      const html = rows.slice(0, PAGE).map(errorRow).join('');
+      if (append) $('#errors').insertAdjacentHTML('beforeend', html);
+      else $('#errors').innerHTML = html || `<li class="no-replies">${state.eview === 'open' ? 'Ningún fallo pendiente. Todo en orden.' : 'Todavía no has marcado ninguno como arreglado.'}</li>`;
+      state.eOffset += PAGE;
+      $('#errorsMore').hidden = rows.length <= PAGE;
+      $('#resolveAll').hidden = state.eview !== 'open' || !$('#errors [data-error]');
+      if (state.eview === 'open' && !append && rows.length <= PAGE) setErrorCount(rows.length);
+    } catch (e) {
+      $('#errors').innerHTML = `<li class="no-replies">${esc(errorText(e))}</li>`;
+    }
+  }
+  $$('[data-eview]').forEach((b) => b.addEventListener('click', () => {
+    state.eview = b.dataset.eview;
+    $$('[data-eview]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    loadErrors(false);
+  }));
+  $('#errorsMore').addEventListener('click', (e) => busy(e.target, () => loadErrors(true)));
+  $('#errors').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-resolve]');
+    if (!b) return;
+    const li = b.closest('[data-error]');
+    busy(b, async () => {
+      try {
+        await API.resolveClientError(Number(li.dataset.error));
+        li.remove();
+        toast('Marcado como arreglado.');
+        const left = $$('#errors [data-error]').length;
+        if (!left) loadErrors(false);
+        else if ($('#errorsMore').hidden) setErrorCount(left);
+      } catch (err) { toast(errorText(err)); }
+    });
+  });
+  $('#resolveAll').addEventListener('click', async (e) => {
+    if (!(await askConfirm({ title: '¿Los marcamos todos como arreglados?', text: 'Si alguno vuelve a pasar, regresará a pendientes.', ok: 'Sí, todos', icon: 'check' }))) return;
+    busy(e.target, async () => {
+      try {
+        const n = await API.resolveClientError(null);
+        toast(n === 1 ? '1 fallo marcado como arreglado.' : `${fmt(n)} fallos marcados como arreglados.`);
+        setErrorCount(0);
+        loadErrors(false);
+      } catch (err) { toast(errorText(err)); }
+    });
+  });
+
   /* ---------- Acceso ---------- */
   function gate(html) {
     $('#gate').hidden = false;
@@ -658,5 +765,6 @@
     showTab(location.hash.slice(1));
     // El contador de pendientes se ve desde cualquier pestaña.
     if (!['resumen', 'denuncias'].includes(location.hash.slice(1))) API.listReports().then((r) => setOpenCount(r.length)).catch(() => {});
+    if (!['visitas', 'errores'].includes(location.hash.slice(1))) API.clientErrors('open', 100, 0).then((r) => setErrorCount(r.length)).catch(() => {});
   });
 })();

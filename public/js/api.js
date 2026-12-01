@@ -174,5 +174,11 @@ window.API = (() => {
     removeBlockedTerm: (term) => rpc('remove_blocked_term', { p_term: term }),
     listReports: () => rpc('list_reports'),
     resolveReport: (id, status) => rpc('resolve_report', { p_id: id, p_status: status }),
+    // Operación: fallos del navegador y visitas, sin datos de quién era.
+    logClientError: (e) => rpc('log_client_error', { p_message: e.message, p_source: e.source || null, p_stack: e.stack || null, p_page: e.page || null, p_browser: e.browser || null }),
+    trackView: (path, ref, entry, mobile) => rpc('track_view', { p_path: path, p_ref: ref || null, p_entry: !!entry, p_mobile: !!mobile }),
+    adminTraffic: (days) => rpc('admin_traffic', { p_days: days }),
+    clientErrors: (status, limit, offset) => rpc('list_client_errors', { p_status: status, p_limit: limit, p_offset: offset }),
+    resolveClientError: (id) => rpc('resolve_client_error', { p_id: id ?? null }),
   };
 })();

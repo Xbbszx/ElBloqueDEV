@@ -7,7 +7,7 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 ### 1. Supabase
 
 1. Crea un proyecto en [supabase.com](https://supabase.com), preferiblemente en una región de la UE.
-2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql`, `supabase/009_seguridad.sql`, `supabase/010_admin.sql` y por último `supabase/011_convivencia.sql`.
+2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql`, `supabase/009_seguridad.sql`, `supabase/010_admin.sql`, `supabase/011_convivencia.sql` y por último `supabase/012_operacion.sql`.
 3. En **Authentication > Sign In / Providers > Email**, deja activado **Confirm email**.
 4. En **Authentication > Providers/Policies**, sube la longitud mínima de contraseña a 8 y activa la protección contra contraseñas filtradas si tu plan la incluye.
 5. En **Authentication > Multi-Factor**, deja activado **TOTP** (viene activado de serie). Sin él no funciona la verificación en dos pasos, que es obligatoria para moderar.
@@ -44,6 +44,8 @@ El equipo tiene su propio panel en `admin.html` (enlace «Panel del equipo» en 
 - **Contenido:** mover hilos de mesa y gestionar la encuesta de portada.
 - **Anuncio:** un aviso fijo arriba en todas las páginas, con duración opcional.
 - **Filtro:** las palabras y webs bloqueadas.
+- **Visitas:** páginas vistas, visitas, páginas más vistas y de dónde llega la gente, en 7, 30 o 90 días.
+- **Fallos:** los errores que han tenido los navegadores de quienes usan el foro, agrupados, para marcarlos como arreglados.
 
 Lo que sigue también se puede hacer por SQL:
 
@@ -68,6 +70,13 @@ Lo que sigue también se puede hacer por SQL:
 - **Seguir un hilo** («Seguir hilo» al abrirlo): avisa cuando alguien responde. Solo un aviso sin leer por hilo, para no llenar la campana.
 - **Avisos en tiempo real:** la campana se actualiza al instante. Para eso cada persona puede leer sus propias notificaciones (solo las suyas) mediante Supabase Realtime. Si el tiempo real falla, sigue la consulta de cada minuto.
 - **Buscador:** además de hilos, enseña personas y etiquetas que coinciden.
+
+## Visitas y fallos
+
+Todo se guarda en tu propio Supabase, sin servicios externos, sin cookies y sin datos de quién era:
+
+- **Visitas:** cada vez que alguien abre la portada, un hilo, Tendencias o un perfil se suma 1 al contador de ese día y esa página. Se apunta también si llegó desde fuera (y desde qué web, solo el dominio) y si era un móvil. Recargar o volver atrás no cuenta, ni los buscadores automáticos, ni quien tenga activado «No rastrear». Se guardan un año (las webs de procedencia, tres meses). Las cifras son orientativas: no hay forma de distinguir personas sin identificarlas.
+- **Fallos:** si a alguien le falla algo en el navegador, se guarda el mensaje del error, el archivo y la línea, la página y el navegador (por ejemplo «Chrome 131 · Android»). Se quitan correos y parámetros de las direcciones. El mismo fallo suma veces en la misma fila. Como mucho 5 avisos por página abierta y 200 fallos nuevos al día; los que llevan 90 días sin repetirse se borran solos.
 
 ## Encuesta
 
@@ -110,6 +119,16 @@ python -m http.server 5174 --bind 127.0.0.1 --directory tests/ui/.site
 ```
 
 Abre `http://localhost:5174/runner.html` y pulsa **Ejecutar todo**. Vuelve a ejecutar `build_mock.py` después de cada cambio en `public/`.
+
+También se puede pasar sin abrir el navegador, como hace GitHub:
+
+```bash
+.venv\Scripts\python -m pip install -r tests/ui/requirements.txt
+.venv\Scripts\python -m playwright install chromium
+.venv\Scripts\python tests/ui/run_headless.py
+```
+
+**En GitHub:** `.github/workflows/pruebas.yml` pasa las dos baterías cada vez que subes cambios. Si algo falla, GitHub te avisa por correo y el cambio aparece con una cruz roja en la pestaña **Actions**. Netlify publica aunque fallen, así que mira la cruz antes de dar nada por bueno.
 
 ## Desarrollo local
 

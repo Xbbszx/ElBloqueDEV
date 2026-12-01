@@ -1,0 +1,41 @@
+# Pasa las pruebas en cada envío a GitHub. Si algo falla, GitHub avisa por correo
+# y el cambio aparece con una cruz roja.
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  base-de-datos:
+    name: Base de datos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests/db/requirements.txt
+      - run: pip install -r tests/db/requirements.txt
+      - run: python tests/db/test_schema.py
+
+  interfaz:
+    name: Botones y pantallas
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests/ui/requirements.txt
+      - run: pip install -r tests/ui/requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/ui/run_headless.py
