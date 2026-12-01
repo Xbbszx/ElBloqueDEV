@@ -43,6 +43,14 @@ const STEPS = [
   { name: 'mobile', url: 'tendencias.html', width: 360 },
   { name: 'pwa', url: 'index.html' },
   { name: 'images', url: 'index.html' },
+  { name: 'cuenta', url: 'index.html?cuenta=1', setup: ana },
+  { name: 'security', url: 'index.html', setup: ana },
+  { name: 'mfaLogin', url: 'index.html', setup: anon },
+  { name: 'mfaOther', url: 'index.html', setup: anon },
+  { name: 'banned', url: 'index.html', setup: anon },
+  { name: 'staffNoMfa', url: 'index.html', setup: anon },
+  { name: 'modTools', url: 'index.html', setup: anon },
+  { name: 'mobile', url: 'index.html', width: 360, setup: ana },
 ];
 
 const frame = document.getElementById('frame');

@@ -45,7 +45,7 @@ window.FP = (() => {
   const MAX_BYTES = 2097152;
   const MAX_SIDE = 1600;
   // Las fotos se reducen antes de subir, así que se aceptan originales grandes del móvil.
-  // Los GIF no se tocan para no perder la animación.
+  // Los GIF no se tocan para no perder la animación (no llevan ubicación GPS).
   const imageError = (file) => {
     if (/heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
       return 'Las fotos HEIC del iPhone no se pueden subir. Ponla en JPG (Ajustes > Cámara > Formatos > «Más compatible») o súbela como captura.';
@@ -71,11 +71,12 @@ window.FP = (() => {
 
   const toBlob = (canvas, type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 
-  // Reduce a 1600 px como máximo y comprime hasta quedar por debajo de 2 MB.
+  // Vuelve a dibujar siempre la foto: así se pierden la ubicación GPS, el modelo del móvil y
+  // demás metadatos (EXIF). De paso la reduce a 1600 px como máximo y por debajo de 2 MB.
   async function prepareImage(file) {
     const problem = imageError(file);
     if (problem) throw new Error(problem);
-    if (file.type === 'image/gif' || file.size <= 1048576) return file;
+    if (file.type === 'image/gif') return file;
     let bitmap;
     try { bitmap = await decode(file); } catch (e) { throw new Error('INVALID_IMAGE'); }
     const w0 = bitmap.width, h0 = bitmap.height;

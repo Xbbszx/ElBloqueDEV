@@ -33,6 +33,7 @@
   menu.innerHTML = `<p class="account-menu-name"></p>
     <a href="perfil.html" data-my-profile>Ver mi perfil</a>
     <a href="index.html?vista=guardados">Guardados</a>
+    <a href="index.html?cuenta=1">Ajustes y seguridad</a>
     <button type="button" data-signout>Cerrar sesión</button>`;
   document.body.append(menu);
 
@@ -62,7 +63,12 @@
     }
     let me = null;
     try { me = await API.me(); } catch (x) { /* se queda como «Entrar» */ }
-    if (!me) return;
+    // Falta el código de la verificación en dos pasos: se pide en la portada al pulsar «Entrar».
+    if (!me || (me.has_mfa && me.aal !== 'aal2')) {
+      login.hidden = false;
+      account.hidden = true;
+      return;
+    }
     const name = me.display_name || me.username;
     account.innerHTML = `${avatar(me.username, me.avatar_path)}<span class="hide-sm">${esc(name)}</span>`;
     menu.querySelector('.account-menu-name').innerHTML = `<b>${esc(name)}</b><span>@${esc(me.username)}</span>`;

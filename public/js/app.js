@@ -46,6 +46,11 @@
     DUPLICATE: 'Ese mensaje ya lo has publicado hace un momento.',
     INVALID_IMAGE: 'No se ha podido usar esa imagen.',
     INVALID_POLL: 'La encuesta necesita de 2 a 4 opciones, de hasta 60 caracteres.',
+    MFA_REQUIRED: 'Falta tu código de verificación en dos pasos. Pulsa «Entrar» y escríbelo.',
+    MFA_SETUP_REQUIRED: 'Para moderar tienes que activar la verificación en dos pasos en «Mi cuenta».',
+    BLOCKED_TERM: 'Tu mensaje lleva una palabra o una web que no se permiten en Foropayos.',
+    'Invalid TOTP code entered': 'Ese código no vale. Mira la app y escribe el que sale ahora.',
+    'A user with this email address has already been registered': 'Ese correo ya lo usa otra cuenta.',
   };
   function errorText(e) {
     const msg = (e && e.message) || '';
@@ -56,6 +61,9 @@
     if (/exceeded|too large|mime/i.test(msg)) return 'Esa imagen no es válida o pasa de 2 MB.';
     if (msg.startsWith('UPLOAD: ')) return msg.slice(8);
     if (/^(Solo se admiten|Los GIF|Esa imagen|Las fotos HEIC)/.test(msg)) return msg;
+    if (/insufficient_aal|aal2/i.test(msg)) return ERRORS.MFA_REQUIRED;
+    if (/reauthenticat/i.test(msg)) return 'Por seguridad, sal y vuelve a entrar antes de cambiar la contraseña.';
+    if (/totp|invalid.*code|challenge/i.test(msg)) return ERRORS['Invalid TOTP code entered'];
     if (/password/i.test(msg)) return 'Esa contraseña no es válida. Prueba con otra más larga y difícil de adivinar.';
     if (/email address|invalid format/i.test(msg)) return 'Ese correo no parece válido.';
     if (/permission denied/i.test(msg)) return `El servidor no ha dado permiso para esto (${msg.slice(0, 100)}). Revisa que todos los SQL estén ejecutados.`;
@@ -71,14 +79,16 @@
     open: new Set(), replies: {}, requestId: 0, reportTarget: null,
     feed: 'all', saved: new Set(), polls: {},
     extras: {}, pendingImg: {}, replySort: {}, seen: FP.storeGet('seen', {}), editing: null,
-    quoting: {}, flash: location.hash.startsWith('#r-') ? location.hash.slice(3) : null, flashed: false,
+    quoting: {}, mfaPending: false, flash: location.hash.startsWith('#r-') ? location.hash.slice(3) : null, flashed: false,
   };
 
   /* ---------- Utilidades ---------- */
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
   const { esc, fmt, plural, ago, avatar, userLink, linkText, plain, imageHTML, imageError, storeGet, storeSet } = FP;
-  const isStaff = () => !!state.me && ['moderator', 'admin'].includes(state.me.role);
+  const isStaffRole = () => !!state.me && ['moderator', 'admin'].includes(state.me.role);
+  // El equipo solo modera con la verificación en dos pasos hecha (el servidor lo exige igual).
+  const isStaff = () => isStaffRole() && state.me.aal === 'aal2';
   const findThread = (id) => state.threads.find((t) => t.id === id);
 
   let toastTimer;
@@ -101,7 +111,7 @@
   function requireAuth() {
     if (!API.configured) { toast('El foro todavía no está conectado.'); return false; }
     if (state.me) return true;
-    openAuth('login');
+    openAuth(state.mfaPending ? 'mfa' : 'login');
     return false;
   }
 
@@ -163,6 +173,7 @@
     if (state.me && !rep.is_mine && !rep.hidden) actions.push(act('report-reply', 'Denunciar'));
     if (rep.is_mine && !rep.hidden) actions.push(act('delete-reply', 'Eliminar'));
     if (isStaff()) actions.push(act(rep.hidden ? 'unhide-reply' : 'hide-reply', rep.hidden ? 'Restaurar' : 'Ocultar'));
+    if (isStaff() && rep.image_path) actions.push(act('mod-image-reply', 'Quitar foto'));
     return `<div class="reply${rep.hidden ? ' is-hidden' : ''}${rep.id === state.flash ? ' flash' : ''}" id="r-${esc(rep.id)}" data-reply-id="${esc(rep.id)}">${avatar(rep.author, rep.author_avatar)}<div class="reply-body">
       <header>${userLink(rep.author, rep.author_name)}<span>${ago(rep.created_at)}</span>${editedTag(rep)}</header>
       ${quoteHTML(rep)}
@@ -224,6 +235,7 @@
       actions.push(act(t.pinned ? 'unpin' : 'pin', t.pinned ? 'Desfijar' : 'Fijar'));
       actions.push(act(t.locked ? 'unlock' : 'lock', t.locked ? 'Abrir' : 'Cerrar'));
       actions.push(act(t.hidden ? 'unhide' : 'hide', t.hidden ? 'Restaurar' : 'Ocultar'));
+      if (t.image_path) actions.push(act('mod-image', 'Quitar foto'));
     }
     const fresh = t.id in state.seen ? t.reply_count - state.seen[t.id] : 0;
     const saved = state.saved.has(t.id);
@@ -377,7 +389,11 @@
       $('#accountName').textContent = `${myName} (@${state.me.username})`;
       $('#profileLink').href = `perfil.html?u=${encodeURIComponent(state.me.username)}`;
       $('#reportsBtn').hidden = !isStaff();
+      renderSecurity();
     }
+    const banned = signed && state.me.is_banned;
+    $('#banBar').hidden = !banned;
+    if (banned) $('#banBar').innerHTML = banHTML(state.me);
     $('#heroSignup').hidden = signed;
     document.body.classList.toggle('signed-in', signed);
     if (signed) {
@@ -523,6 +539,12 @@
 
   async function refreshMe() {
     try { state.me = await API.me(); } catch (e) { state.me = null; }
+    // Con la verificación en dos pasos a medias, la sesión no cuenta hasta escribir el código.
+    state.mfaPending = !!(state.me && state.me.has_mfa && state.me.aal !== 'aal2');
+    if (state.mfaPending) {
+      state.me = null;
+      if (!(authDlg.open && authDlg.dataset.mode === 'mfa')) openAuth('mfa');
+    }
     renderUser();
     renderFeed();
   }
@@ -531,8 +553,8 @@
   const authDlg = $('#authDialog');
   function setAuthMode(mode) {
     authDlg.dataset.mode = mode;
-    $('#authTitle').textContent = { login: 'Entra en la mesa', signup: 'Crea tu cuenta', reset: 'Recupera tu contraseña', newpass: 'Elige una contraseña nueva' }[mode];
-    $('#authSubmit').textContent = { login: 'Entrar', signup: 'Crear cuenta', reset: 'Enviar enlace', newpass: 'Guardar contraseña' }[mode];
+    $('#authTitle').textContent = { login: 'Entra en la mesa', signup: 'Crea tu cuenta', reset: 'Recupera tu contraseña', newpass: 'Elige una contraseña nueva', mfa: 'Verificación en dos pasos' }[mode];
+    $('#authSubmit').textContent = { login: 'Entrar', signup: 'Crear cuenta', reset: 'Enviar enlace', newpass: 'Guardar contraseña', mfa: 'Verificar' }[mode];
     $$('[data-for]', authDlg).forEach((el) => {
       const on = el.dataset.for.split(' ').includes(mode);
       el.hidden = !on;
@@ -579,6 +601,22 @@
     const username = f.username.value.trim();
     const displayName = f.display_name.value.trim();
 
+    if (mode === 'mfa') {
+      const code = f.code.value.replace(/\s/g, '');
+      if (!/^\d{6}$/.test(code)) return fail('Escribe los 6 números que te da la app.');
+      return busy($('#authSubmit'), async () => {
+        try {
+          const factor = (await API.mfaFactors())[0];
+          if (!factor) throw new Error('MFA_REQUIRED');
+          await API.mfaVerify(factor.id, code);
+          e.target.reset();
+          authDlg.close();
+          toast('¡Hola de nuevo!');
+          await reloadUser();
+        } catch (err) { fail(errorText(err)); }
+      });
+    }
+
     if (mode !== 'newpass' && !/^\S+@\S+\.\S+$/.test(email)) return fail('Escribe un correo válido.');
     if (mode !== 'reset' && password.length < (mode === 'login' ? 1 : 8)) return fail('La contraseña debe tener al menos 8 caracteres.');
     if (mode === 'signup') {
@@ -586,12 +624,20 @@
       if (!f.terms.checked) return fail('Necesitas aceptar las condiciones y confirmar tu edad.');
     }
 
-    if (SITE_KEY && mode !== 'newpass' && !captchaToken) return fail('Completa la verificación.');
+    if (SITE_KEY && mode !== 'newpass' && mode !== 'mfa' && !captchaToken) return fail('Completa la verificación.');
 
     busy($('#authSubmit'), async () => {
       try {
         if (mode === 'login') {
           await API.signIn(email, password, captchaToken);
+          const level = await API.mfaLevel().catch(() => null);
+          if (level && level.nextLevel === 'aal2' && level.currentLevel !== 'aal2') {
+            e.target.reset();
+            resetCaptcha();
+            setAuthMode('mfa');
+            focusAuth();
+            return undefined;
+          }
           authDlg.close();
           toast('¡Hola de nuevo!');
         } else if (mode === 'signup') {
@@ -618,7 +664,152 @@
     });
   });
 
+  $('#mfaOtherAccount').addEventListener('click', async () => {
+    try { await API.signOut(); } catch (e) { /* la sesión local se borra igualmente */ }
+    setAuthMode('login');
+    focusAuth();
+  });
+
+  // Recarga todo lo que depende de quién eres (votos, guardados, herramientas de moderación).
+  async function reloadUser() {
+    await refreshMe();
+    state.replies = {}; state.extras = {}; state.polls = {}; state.open.clear();
+    loadThreads();
+    refreshSide();
+    refreshSaved();
+  }
+
   const accountDlg = $('#accountDialog');
+
+  const longDate = (iso) => new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  function banHTML(me) {
+    return `<b>Tu cuenta está suspendida${me.banned_until ? ` hasta el ${esc(longDate(me.banned_until))}` : ''}.</b>`
+      + `${me.ban_reason ? ` Motivo: ${esc(me.ban_reason)}.` : ''} Puedes leer el foro, pero no publicar, responder ni votar.`;
+  }
+
+  /* ---------- Seguridad de la cuenta ---------- */
+  let enrollingFactor = null;
+  function renderSecurity() {
+    const me = state.me;
+    if (!me) return;
+    $('#banNotice').hidden = !me.is_banned;
+    if (me.is_banned) $('#banNotice').innerHTML = banHTML(me);
+    $('#staffMfaNotice').hidden = !(isStaffRole() && me.aal !== 'aal2');
+    $('#mfaState').textContent = me.has_mfa ? 'Activada' : 'Desactivada';
+    $('#mfaState').classList.toggle('on', !!me.has_mfa);
+    $('#mfaStart').hidden = !!me.has_mfa;
+    $('#mfaOff').hidden = !me.has_mfa;
+    $('#mfaEnroll').hidden = true;
+    $('#mfaError').textContent = '';
+    enrollingFactor = null;
+  }
+  function openAccount() {
+    $('#deleteConfirm').value = '';
+    $('#deleteAccount').disabled = true;
+    $('#credError').textContent = '';
+    renderSecurity();
+    if (isStaffRole() && !state.me.has_mfa) $('#mfaSection').open = true;
+    accountDlg.showModal();
+  }
+
+  $('#mfaStart').addEventListener('click', (e) => busy(e.target, async () => {
+    $('#mfaError').textContent = '';
+    try {
+      const data = await API.mfaEnroll();
+      enrollingFactor = data.id;
+      $('#mfaQr').src = data.totp.qr_code;
+      $('#mfaSecret').textContent = data.totp.secret;
+      $('#mfaCode').value = '';
+      $('#mfaEnroll').hidden = false;
+      $('#mfaStart').hidden = true;
+      $('#mfaCode').focus();
+    } catch (err) { $('#mfaError').textContent = errorText(err); }
+  }));
+  $('#mfaConfirm').addEventListener('click', (e) => busy(e.target, async () => {
+    const code = $('#mfaCode').value.replace(/\s/g, '');
+    if (!/^\d{6}$/.test(code)) { $('#mfaError').textContent = 'Escribe los 6 números que te da la app.'; return; }
+    try {
+      await API.mfaVerify(enrollingFactor, code);
+      toast('Verificación en dos pasos activada. A partir de ahora te pediremos el código al entrar.');
+      await reloadUser();
+    } catch (err) { $('#mfaError').textContent = errorText(err); }
+  }));
+  $('#mfaCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#mfaConfirm').click(); } });
+  $('#mfaOff').addEventListener('click', async (e) => {
+    const sure = await askConfirm({
+      title: '¿Quitamos la verificación en dos pasos?',
+      text: isStaffRole()
+        ? 'Tu cuenta quedará protegida solo con la contraseña y no podrás moderar hasta volver a activarla.'
+        : 'Tu cuenta quedará protegida solo con la contraseña.',
+      ok: 'Sí, quitarla',
+      icon: 'lock',
+    });
+    if (!sure) return;
+    busy(e.target, async () => {
+      try {
+        for (const f of await API.mfaFactors()) await API.mfaUnenroll(f.id);
+        toast('Verificación en dos pasos desactivada.');
+        await reloadUser();
+      } catch (err) { $('#mfaError').textContent = errorText(err); }
+    });
+  });
+
+  $('#emailForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const email = e.target.elements.email.value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) { $('#credError').textContent = 'Escribe un correo válido.'; return; }
+    busy($('button', e.target), async () => {
+      try {
+        await API.updateEmail(email);
+        $('#credError').textContent = '';
+        e.target.reset();
+        toast(`Te hemos enviado un enlace a ${email}. El cambio se hace cuando lo pulses.`);
+      } catch (err) { $('#credError').textContent = errorText(err); }
+    });
+  });
+  $('#passForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const password = e.target.elements.password.value;
+    if (password.length < 8) { $('#credError').textContent = 'La contraseña debe tener al menos 8 caracteres.'; return; }
+    busy($('button', e.target), async () => {
+      try {
+        await API.updatePassword(password);
+        $('#credError').textContent = '';
+        e.target.reset();
+        toast('Contraseña cambiada.');
+      } catch (err) { $('#credError').textContent = errorText(err); }
+    });
+  });
+  $('#signOutAll').addEventListener('click', async (e) => {
+    const sure = await askConfirm({
+      title: '¿Cerramos todas tus sesiones?',
+      text: 'Saldrás aquí y en cualquier otro móvil u ordenador donde hayas entrado. Para volver, tendrás que poner tu contraseña.',
+      ok: 'Sí, cerrar todas',
+      icon: 'door',
+    });
+    if (!sure) return;
+    busy(e.target, async () => {
+      try {
+        await API.signOutAll();
+        accountDlg.close();
+        toast('Sesión cerrada en todos los dispositivos.');
+      } catch (err) { toast(errorText(err)); }
+    });
+  });
+  $('#exportData').addEventListener('click', (e) => busy(e.target, async () => {
+    try {
+      const data = await API.exportData();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `foropayos-${state.me.username}-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast('Tus datos se están descargando.');
+    } catch (err) { toast(errorText(err)); }
+  }));
   $('#deleteConfirm').addEventListener('input', (e) => {
     $('#deleteAccount').disabled = e.target.value !== state.me?.username;
   });
@@ -667,15 +858,17 @@
     try {
       const rows = await API.listReports();
       box.innerHTML = rows.length ? rows.map((r) => `
-        <div class="queue-item" data-report="${esc(r.id)}" data-kind="${esc(r.kind)}" data-content="${esc(r.content_id)}" data-author="${esc(r.author_id || '')}">
-          <p class="thread-meta"><span class="tag" style="--c:var(--mustard)">${esc(REASONS[r.reason] || r.reason)}</span><span>${esc(r.kind === 'thread' ? 'Hilo' : 'Respuesta')} de <b class="who">${esc(r.author)}</b> · denuncia de ${esc(r.reporter)} · ${ago(r.created_at)}</span></p>
+        <div class="queue-item" data-report="${esc(r.id)}" data-kind="${esc(r.kind)}" data-content="${esc(r.content_id)}" data-author="${esc(r.author_id || '')}" data-hidden="${!!r.content_hidden}">
+          <p class="thread-meta"><span class="tag" style="--c:var(--mustard)">${esc(REASONS[r.reason] || r.reason)}</span>${r.reports > 1 ? `<span class="tag" style="--c:var(--tomato)">${fmt(r.reports)} denuncias</span>` : ''}${r.content_hidden ? '<span class="tag" style="--c:var(--lilac)">Oculto</span>' : ''}<span>${esc(r.kind === 'thread' ? 'Hilo' : 'Respuesta')} de <b class="who">${esc(r.author)}</b> · denuncia de ${esc(r.reporter)} · ${ago(r.created_at)}</span></p>
           <p class="queue-text">${esc(r.excerpt)}</p>
           ${r.details ? `<p class="queue-note">${esc(r.details)}</p>` : ''}
           <div class="acts">
             <a class="act" href="?hilo=${esc(r.thread_id)}" target="_blank" rel="noopener">Ver hilo</a>
-            <button type="button" class="act" data-queue="hide">Ocultar</button>
-            ${r.author_id ? '<button type="button" class="act" data-queue="ban">Ocultar y suspender</button>' : ''}
-            <button type="button" class="act" data-queue="dismiss">Descartar</button>
+            ${r.content_hidden
+              ? '<button type="button" class="act" data-queue="keep">Mantener oculto</button><button type="button" class="act" data-queue="restore">Volver a mostrar</button>'
+              : '<button type="button" class="act" data-queue="hide">Ocultar</button><button type="button" class="act" data-queue="dismiss">Descartar</button>'}
+            ${r.image_path ? '<button type="button" class="act" data-queue="image">Quitar foto</button>' : ''}
+            ${r.author_id ? '<button type="button" class="act" data-queue="ban">Ocultar y suspender…</button>' : ''}
           </div>
         </div>`).join('') : '<p class="no-replies">No hay denuncias pendientes.</p>';
     } catch (e) {
@@ -687,31 +880,67 @@
     if (!b) return;
     const item = b.closest('.queue-item');
     const { report, kind, content, author } = item.dataset;
-    if (b.dataset.queue === 'ban') {
-      const who = item.querySelector('.who')?.textContent || 'esta persona';
-      const sure = await askConfirm({
-        title: `¿Echamos a ${who} del bar?`,
-        text: 'Se ocultará este contenido y su cuenta quedará suspendida: no podrá publicar, responder ni votar hasta que la readmitáis.',
-        ok: 'Sí, a la calle',
-        icon: 'door',
-      });
+    const hidden = item.dataset.hidden === 'true';
+    const action = b.dataset.queue;
+    let ban = null;
+    if (action === 'ban') {
+      ban = await askBan(item.querySelector('.who')?.textContent || 'esta persona');
+      if (!ban) return;
+    }
+    if (action === 'image') {
+      const sure = await askConfirm({ title: '¿Retiramos la foto?', text: 'Se borra del servidor para siempre. El mensaje se queda, sin la imagen.', ok: 'Sí, quitarla' });
       if (!sure) return;
     }
     try {
-      if (b.dataset.queue !== 'dismiss') await API.moderate(kind, content, 'hide');
-      if (b.dataset.queue === 'ban') await API.ban(author, true);
-      await API.resolveReport(report, b.dataset.queue === 'dismiss' ? 'dismissed' : 'resolved');
+      if (action === 'image') {
+        toast(await API.modRemoveImage(kind, content) ? 'Foto retirada y borrada.' : 'Foto retirada, pero el archivo no se ha podido borrar.');
+        renderQueue();
+        return;
+      }
+      if ((action === 'hide' || action === 'ban') && !hidden) await API.moderate(kind, content, 'hide');
+      if (action === 'restore') await API.moderate(kind, content, 'unhide');
+      if (action === 'ban') await API.ban(author, true, ban.days, ban.reason);
+      await API.resolveReport(report, action === 'dismiss' || action === 'restore' ? 'dismissed' : 'resolved');
       toast('Denuncia gestionada.');
       renderQueue();
       loadThreads();
     } catch (err) { toast(errorText(err)); }
   });
 
+  /* ---------- Suspensión con duración y motivo ---------- */
+  const banDlg = $('#banDialog');
+  let banResolve = null;
+  function settleBan(value) {
+    if (!banResolve) return;
+    const resolve = banResolve;
+    banResolve = null;
+    if (banDlg.open) banDlg.close();
+    resolve(value);
+  }
+  banDlg.addEventListener('close', () => settleBan(null));
+  $('#banForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const reason = f.reason.value.trim();
+    if (!reason) { $('#banError').textContent = 'Escribe el motivo: la persona lo verá.'; f.reason.focus(); return; }
+    settleBan({ days: f.days.value ? Number(f.days.value) : null, reason });
+  });
+  function askBan(who) {
+    settleBan(null);
+    $('#banTitle').textContent = `¿Echamos a ${who} del bar?`;
+    $('#banForm').reset();
+    $('#banError').textContent = '';
+    banDlg.showModal();
+    $('#banForm').elements.reason.focus();
+    return new Promise((resolve) => { banResolve = resolve; });
+  }
+
   /* ---------- Confirmaciones con el estilo de la casa ---------- */
   const confirmDlg = $('#confirmDialog');
   const CONFIRM_ICONS = {
     trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>',
     door: '<svg viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l5-5-5-5M15 12H3"/></svg>',
+    lock: '<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   };
   // Solo el botón de aceptar confirma; «Mejor no», Esc o un clic fuera cancelan.
   // Hay una única confirmación pendiente a la vez: abrir otra cancela la anterior,
@@ -800,6 +1029,13 @@
         t.reply_count = Math.max(0, t.reply_count - 1);
         toast('Respuesta eliminada.');
         loadReplies(id);
+      } else if (action === 'mod-image' || action === 'mod-image-reply') {
+        const sure = await askConfirm({ title: '¿Retiramos la foto?', text: 'Se borra del servidor para siempre. El mensaje se queda, sin la imagen.', ok: 'Sí, quitarla' });
+        if (!sure) return undefined;
+        const kind = action === 'mod-image' ? 'thread' : 'reply';
+        const removed = await API.modRemoveImage(kind, kind === 'thread' ? id : replyId);
+        toast(removed ? 'Foto retirada y borrada.' : 'Foto retirada, pero el archivo no se ha podido borrar.');
+        if (kind === 'thread') { t.image_path = null; rerenderCard(id); } else loadReplies(id);
       } else if (action === 'hide-reply' || action === 'unhide-reply') {
         await API.moderate('reply', replyId, action === 'hide-reply' ? 'hide' : 'unhide');
         t.reply_count = Math.max(0, t.reply_count + (action === 'hide-reply' ? -1 : 1));
@@ -1203,14 +1439,10 @@
     });
   });
 
-  $('#loginBtn').addEventListener('click', () => openAuth('login'));
+  $('#loginBtn').addEventListener('click', () => openAuth(state.mfaPending ? 'mfa' : 'login'));
   $('#heroSignup').addEventListener('click', () => openAuth('signup'));
   $$('[data-auth-mode]').forEach((b) => b.addEventListener('click', () => { setAuthMode(b.dataset.authMode); focusAuth(); }));
-  $('#accountBtn').addEventListener('click', () => {
-    $('#deleteConfirm').value = '';
-    $('#deleteAccount').disabled = true;
-    accountDlg.showModal();
-  });
+  $('#accountBtn').addEventListener('click', openAccount);
   $('#reportsBtn').addEventListener('click', () => { accountDlg.close(); queueDlg.showModal(); renderQueue(); });
   $('#more').addEventListener('click', (e) => busy(e.currentTarget, () => loadThreads({ append: true })));
   $('#clearCat').addEventListener('click', () => setCat(state.cat, false));
@@ -1249,10 +1481,12 @@
   const startUrl = new URL(location.href);
   const wantsLogin = startUrl.searchParams.has('entrar');
   const wantsCompose = startUrl.searchParams.has('publicar');
+  const wantsAccount = startUrl.searchParams.has('cuenta');
   if (startUrl.searchParams.get('vista') === 'guardados') state.feed = 'saved';
-  if (wantsLogin || wantsCompose) {
+  if (wantsLogin || wantsCompose || wantsAccount) {
     startUrl.searchParams.delete('entrar');
     startUrl.searchParams.delete('publicar');
+    startUrl.searchParams.delete('cuenta');
     history.replaceState(null, '', startUrl);
   }
 
@@ -1278,9 +1512,10 @@
       if (uid === lastUser) return;
       const first = lastUser === undefined;
       lastUser = uid;
-      if (first && !uid && (wantsLogin || wantsCompose)) openAuth('login');
+      if (first && !uid && (wantsLogin || wantsCompose || wantsAccount)) openAuth('login');
       if (!uid) {
         state.me = null;
+        state.mfaPending = false;
         state.saved = new Set();
         renderUser();
         renderFeed();
@@ -1293,7 +1528,8 @@
         loadThreads();
         refreshSide();
         refreshSaved();
-        if (first && wantsCompose) openComposer();
+        if (first && wantsCompose && state.me) openComposer();
+        if (first && wantsAccount && state.me) openAccount();
       });
     });
     loadThreads();

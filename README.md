@@ -7,11 +7,13 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 ### 1. Supabase
 
 1. Crea un proyecto en [supabase.com](https://supabase.com), preferiblemente en una región de la UE.
-2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql` y por último `supabase/008_encuestas.sql`.
+2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql` y por último `supabase/009_seguridad.sql`.
 3. En **Authentication > Sign In / Providers > Email**, deja activado **Confirm email**.
 4. En **Authentication > Providers/Policies**, sube la longitud mínima de contraseña a 8 y activa la protección contra contraseñas filtradas si tu plan la incluye.
-5. En **Project Settings > Auth > SMTP**, configura un proveedor de correo propio. El de serie solo admite unos pocos correos por hora y no sirve para producción.
-6. En **Project Settings > API**, copia `Project URL` y la clave `anon public` en `public/js/config.js`. La clave `service_role` no debe salir nunca de Supabase.
+5. En **Authentication > Multi-Factor**, deja activado **TOTP** (viene activado de serie). Sin él no funciona la verificación en dos pasos, que es obligatoria para moderar.
+6. En **Authentication > Sign In / Providers > Email**, activa **Secure email change** para que cambiar el correo exija confirmar en la dirección antigua y en la nueva.
+7. En **Project Settings > Auth > SMTP**, configura un proveedor de correo propio. El de serie solo admite unos pocos correos por hora y no sirve para producción.
+8. En **Project Settings > API**, copia `Project URL` y la clave `anon public` en `public/js/config.js`. La clave `service_role` no debe salir nunca de Supabase.
 
 ### 2. Netlify
 
@@ -24,6 +26,7 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 - [ ] Rellena todos los campos marcados `[ASÍ]` en `aviso-legal.html`, `privacidad.html` y `condiciones.html`, y haz que un profesional revise los textos.
 - [ ] Regístrate en la web y hazte administrador en **SQL Editor**:
       `update public.profiles set role = 'admin' where username = 'TU_NOMBRE';`
+- [ ] Activa la verificación en dos pasos en **Mi cuenta**: sin ella no aparecen las herramientas de moderación.
 - [ ] Publica un primer hilo de bienvenida y fíjalo.
 - [ ] Prueba registro, confirmación por correo, recuperación de contraseña, publicar, denunciar y eliminar cuenta en el dominio real.
 - [ ] Activa las copias de seguridad automáticas (incluidas en los planes de pago de Supabase). Los proyectos gratuitos se pausan por inactividad.
@@ -33,9 +36,17 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 ## Moderación
 
 - Nombrar moderador: `update public.profiles set role = 'moderator' where username = 'NOMBRE';`
-- Moderadores y administradores ven acciones extra en cada hilo y **Denuncias pendientes** en «Mi cuenta».
-- Quitar una suspensión: `update public.profiles set is_banned = false where username = 'NOMBRE';`
-- Historial de acciones: tabla `mod_log`.
+- **El equipo necesita la verificación en dos pasos.** Sin ella, moderadores y administradores entran como un usuario más y la web les avisa en «Mi cuenta».
+- Moderadores y administradores ven acciones extra en cada hilo (fijar, cerrar, ocultar, quitar foto) y **Denuncias pendientes** en «Mi cuenta».
+- Las suspensiones llevan duración (1 día, 3 días, 1 semana, 1 mes o indefinida) y motivo. La persona los ve, y al acabar el plazo la suspensión se levanta sola.
+- Quitar una suspensión antes de tiempo: `update public.profiles set is_banned = false, banned_until = null, ban_reason = null where username = 'NOMBRE';`
+- **Ocultación automática:** si 3 cuentas distintas, con más de un día de antigüedad, denuncian lo mismo, se oculta hasta que alguien del equipo lo revise. Lo publicado por el equipo nunca se oculta solo.
+- **Filtro de palabras y dominios:** los mensajes, títulos y perfiles que los contengan se rechazan. Se busca la palabra entera, sin distinguir mayúsculas ni tildes. Los dominios cuentan también sus subdominios.
+  ```sql
+  insert into public.blocked_terms (term, kind) values ('palabra fea', 'word'), ('web-de-spam.com', 'domain');
+  delete from public.blocked_terms where term = 'palabra fea';
+  ```
+- Historial de acciones: tabla `mod_log` (con detalles como el motivo de una suspensión o la foto retirada).
 
 ## Encuesta
 

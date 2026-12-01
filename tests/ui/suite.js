@@ -3,6 +3,8 @@
   const q = (s) => document.querySelector(s);
   const qa = (s) => [...document.querySelectorAll(s)];
   const w = (ms = 90) => new Promise((r) => setTimeout(r, ms));
+  // PNG real de 1×1: las fotos se redibujan siempre antes de subir, así que deben poder leerse.
+  const PNG1 = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
   window.confirm = () => true;
   let ok = 0; const fail = [];
   const T = (name, cond, extra) => { if (cond) ok++; else fail.push(extra === undefined ? name : `${name} -> ${JSON.stringify(extra)}`); };
@@ -117,7 +119,7 @@
       T('doble apertura no borra', qa(`${sel} .reply`).length === 1);
       q(`${sel} .reply [data-act=delete-reply]`).click(); await w(30);
       q('#confirmOk').click(); await w(200); T('borra respuesta', qa(`${sel} .reply`).length === 0 && q(`${sel} .stat`).textContent.trim() === '0');
-      q(`${sel} [data-act=delete-thread]`).click(); await w(30);
+      await w(100); q(`${sel} [data-act=delete-thread]`).click(); await w(60);
       T('confirmación de hilo', q('#confirmDialog').open && q('#confirmOk').textContent === 'Sí, retirarlo');
       q('#confirmOk').click(); await w(250); T('borra hilo', !q(sel));
 
@@ -307,7 +309,7 @@
       q('[data-profile-edit]').click(); API.__fail('setProfile'); q('#profileForm').requestSubmit(); await w(); API.__fail(null);
       T('error visible', d.open && q('#profileError').textContent !== '');
       d.close();
-      setFile(q('#coverInput'), new File([new Uint8Array(9)], 'c.png', { type: 'image/png' })); await w(150);
+      setFile(q('#coverInput'), new File([PNG1], 'c.png', { type: 'image/png' })); await w(150);
       T('portada', !!q('.profile-cover img'));
       q('[data-cover-remove]').click(); await w(100);
       T('quita portada', !q('.profile-cover img'));
@@ -325,6 +327,7 @@
       T('cuenta en cabecera', !!acc && !acc.hidden && q('#loginLink').hidden && q('.header-publish')?.getAttribute('href') === 'index.html?publicar=1');
       acc.click(); const m = q('.account-menu');
       T('menú de cuenta', !m.hidden && m.querySelector('[data-my-profile]').getAttribute('href') === 'perfil.html?u=Ana' && m.textContent.includes('@Ana'));
+      T('enlace a ajustes', !!m.querySelector('a[href="index.html?cuenta=1"]'));
       document.body.click(); T('cierra menú fuera', m.hidden);
       acc.click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); T('cierra menú con Esc', m.hidden);
       acc.click(); m.querySelector('[data-signout]').click(); await w(250);
@@ -338,7 +341,7 @@
     async profileNone() { await w(400); T('no existe', q('.profile-card .empty b').textContent.includes('nadie')); T('sin lista', q('#profilePosts').hidden); },
     async extras() {
       await w(450);
-      const png = () => new File([new Uint8Array(20)], 'foto.png', { type: 'image/png' });
+      const png = () => new File([PNG1], 'foto.png', { type: 'image/png' });
       const setFile = (input, file) => { const d = new DataTransfer(); d.items.add(file); input.files = d.files; input.dispatchEvent(new Event('change', { bubbles: true })); };
       const tid = '00000000-0000-4000-8000-000000000005', S0 = `.thread[data-id="${tid}"]`;
       q(`${S0} .thread-title`).click(); await w(150);
@@ -415,7 +418,7 @@
       T('insignias', qa('.badge').map((b) => b.textContent).join() === 'Socio fundador,Dueño de la barra');
       setFile(q('#photoInput'), new File([new Uint8Array(3e6)], 'g.png', { type: 'image/png' })); await w(120); T('foto corrupta rechazada', toast().includes('No se ha podido'), toast());
       setFile(q('#photoInput'), new File(['x'], 'g.txt', { type: 'text/plain' })); await w(30); T('no imagen rechazada', toast().includes('Solo se admiten'), toast());
-      setFile(q('#photoInput'), new File([new Uint8Array(9)], 'p.png', { type: 'image/png' })); await w(150); T('foto puesta', !!q('.profile-head img.avatar'));
+      setFile(q('#photoInput'), new File([PNG1], 'p.png', { type: 'image/png' })); await w(150); T('foto puesta', !!q('.profile-head img.avatar'));
       q('[data-profile-edit]').click(); T('quitar foto en edición', !q('[data-photo-remove]').hidden);
       q('[data-photo-remove]').click(); await w(100); T('foto quitada', !q('.profile-head img.avatar') && q('[data-photo-remove]').hidden);
       q('#profileDialog').close();
@@ -571,7 +574,18 @@
       T('reducida a 1600 px', Math.max(bmp.width, bmp.height) <= 1600 && bmp.width / bmp.height > 1.3, [bmp.width, bmp.height]);
       T('formato ligero', ['image/webp', 'image/jpeg'].includes(out.type) && /\.(webp|jpg)$/.test(out.name), [out.type, out.name]);
       const small = new File([await noise(300, 200)], 'p.png', { type: 'image/png' });
-      T('pequeña sin tocar', (await FP.prepareImage(small)) === small);
+      const smallOut = await FP.prepareImage(small);
+      T('pequeña también se limpia', smallOut !== small && ['image/webp', 'image/jpeg'].includes(smallOut.type), smallOut.type);
+      // JPEG con la ubicación en sus metadatos (segmento APP1 de EXIF), como las fotos del móvil.
+      const plainJpg = await new Promise((r) => { const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 40, 30); c.toBlob(r, 'image/jpeg'); });
+      const jpg = new Uint8Array(await plainJpg.arrayBuffer());
+      const payload = new TextEncoder().encode('Exif\0\0GPSLatitude 40.4168 N GPSLongitude 3.7038 W');
+      const seg = new Uint8Array(4 + payload.length); seg.set([0xFF, 0xE1, (payload.length + 2) >> 8, (payload.length + 2) & 255]); seg.set(payload, 4);
+      const withGps = new File([jpg.slice(0, 2), seg, jpg.slice(2)], 'gps.jpg', { type: 'image/jpeg' });
+      const has = async (f, s) => new TextDecoder('latin1').decode(new Uint8Array(await f.arrayBuffer())).includes(s);
+      T('la de prueba lleva GPS', await has(withGps, 'GPSLatitude'));
+      const clean = await FP.prepareImage(withGps);
+      T('sin GPS ni EXIF al subir', !(await has(clean, 'GPSLatitude')) && !(await has(clean, 'Exif')));
       const gif = new File([new Uint8Array(3e6)], 'a.gif', { type: 'image/gif' });
       T('gif grande rechazado', await FP.prepareImage(gif).then(() => false, (e) => e.message.includes('GIF')));
       const txt = new File(['x'], 'a.txt', { type: 'text/plain' });
@@ -617,6 +631,120 @@
       T('cabecera en una línea', Math.abs(ta.top + ta.height / 2 - (br.top + br.height / 2)) < 12, { ta: ta.top, br: br.top });
     },
   };
+  Object.assign(S, {
+    async cuenta() {
+      await w(450);
+      T('?cuenta abre los ajustes', q('#accountDialog').open && !location.search.includes('cuenta'));
+    },
+    async security() {
+      await w(450);
+      q('#accountBtn').click(); const acc = q('#accountDialog');
+      T('ajustes abiertos', acc.open && qa('#accountDialog details.account-section').length === 5);
+      T('2FA desactivada', q('#mfaState').textContent === 'Desactivada' && !q('#mfaStart').hidden && q('#mfaOff').hidden);
+      T('sin avisos de equipo ni suspensión', q('#staffMfaNotice').hidden && q('#banNotice').hidden);
+      q('#mfaSection').open = true;
+      q('#mfaStart').click(); await w(80);
+      T('muestra QR y clave', !q('#mfaEnroll').hidden && q('#mfaQr').src.startsWith('data:image/svg') && q('#mfaSecret').textContent === 'JBSWY3DPEHPK3PXP' && document.activeElement.id === 'mfaCode');
+      q('#mfaCode').value = '12'; q('#mfaConfirm').click(); await w(40); T('código corto', q('#mfaError').textContent.includes('6'));
+      q('#mfaCode').value = '000000'; q('#mfaConfirm').click(); await w(100); T('código erróneo', q('#mfaError').textContent.includes('no vale'), q('#mfaError').textContent);
+      q('#mfaCode').value = '123 456'; q('#mfaConfirm').click(); await w(300);
+      T('2FA activada', q('#mfaState').textContent === 'Activada' && q('#mfaEnroll').hidden && !q('#mfaOff').hidden && toast().includes('activada'), toast());
+      q('#mfaOff').click(); await w(30);
+      T('confirma antes de quitar', q('#confirmDialog').open && q('#confirmTitle').textContent.includes('verificación'));
+      q('#confirmOk').click(); await w(300);
+      T('2FA desactivada otra vez', q('#mfaState').textContent === 'Desactivada' && __calls.some((c) => c[0] === 'mfaUnenroll'));
+      const ef = q('#emailForm'); ef.elements.email.value = 'malo'; ef.requestSubmit(); await w(30);
+      T('correo inválido', q('#credError').textContent.includes('correo'));
+      ef.elements.email.value = 'nuevo@x.test'; ef.requestSubmit(); await w(100);
+      T('cambia correo', toast().includes('nuevo@x.test') && q('#credError').textContent === '' && __calls.some((c) => c[0] === 'updateEmail' && c[1] === 'nuevo@x.test'), toast());
+      const pf = q('#passForm'); pf.elements.password.value = 'corta'; pf.requestSubmit(); await w(30);
+      T('contraseña corta', q('#credError').textContent.includes('8'));
+      pf.elements.password.value = 'larguisima1'; pf.requestSubmit(); await w(100);
+      T('cambia contraseña', toast().includes('cambiada') && pf.elements.password.value === '', toast());
+      const realClick = HTMLAnchorElement.prototype.click; let dl = null;
+      HTMLAnchorElement.prototype.click = function () { dl = { name: this.download, href: this.href }; };
+      q('#exportData').click(); await w(100); HTMLAnchorElement.prototype.click = realClick;
+      T('descarga mis datos', !!dl && /^foropayos-Ana-\d{4}-\d{2}-\d{2}\.json$/.test(dl.name) && dl.href.startsWith('blob:'), dl);
+      q('#signOutAll').click(); await w(30);
+      T('confirma cerrar todas', q('#confirmDialog').open && q('#confirmOk').textContent === 'Sí, cerrar todas');
+      q('#confirmOk').click(); await w(350);
+      T('cierra en todos', !acc.open && !q('#loginBtn').hidden && __calls.some((c) => c[0] === 'signOutAll') && toast().includes('todos'), toast());
+    },
+    async mfaLogin() {
+      await w(400);
+      await login('dos@x.test');
+      const auth = q('#authDialog'); const f = q('#authForm').elements;
+      T('pide código', auth.open && q('#authTitle').textContent === 'Verificación en dos pasos' && !f.code.closest('label').hidden && f.email.closest('label').hidden);
+      T('aún sin sesión', !q('#loginBtn').hidden && q('#accountBtn').hidden);
+      T('foco en código', document.activeElement.name === 'code', document.activeElement.name);
+      f.code.value = 'abc'; q('#authForm').requestSubmit(); await w(30); T('código no numérico', q('#authError').textContent.includes('6'));
+      f.code.value = '999999'; q('#authForm').requestSubmit(); await w(100); T('código erróneo', q('#authError').textContent.includes('no vale') && auth.open, q('#authError').textContent);
+      auth.close(); q('.thread .up').click(); await w(30);
+      T('votar vuelve a pedir el código', auth.open && auth.dataset.mode === 'mfa');
+      f.code.value = '123456'; q('#authForm').requestSubmit(); await w(350);
+      T('entra con código', !auth.open && !q('#accountBtn').hidden && q('#loginBtn').hidden, toast());
+      q('.thread .up').click(); await w(100); T('ya vota', q('.thread .up').getAttribute('aria-pressed') === 'true');
+    },
+    async mfaOther() {
+      await w(400);
+      await login('dos@x.test');
+      q('#mfaOtherAccount').click(); await w(150);
+      T('entrar con otra cuenta', q('#authDialog').open && q('#authTitle').textContent === 'Entra en la mesa' && !q('#loginBtn').hidden);
+      q('#authDialog').close();
+    },
+    async banned() {
+      await w(400);
+      await login('susp@x.test');
+      const bar = q('#banBar');
+      T('aviso de suspensión', !bar.hidden && bar.textContent.includes('suspendida hasta el') && bar.textContent.includes('Insultos <b>graves</b>') && !bar.querySelector('b b'), bar.innerHTML);
+      q('#accountBtn').click();
+      T('aviso en la cuenta', !q('#banNotice').hidden && q('#banNotice').textContent.includes('Motivo'));
+      q('#accountDialog').close();
+    },
+    async staffNoMfa() {
+      await w(400);
+      await login('jefa@x.test');
+      q('.thread .thread-title').click(); await w(150);
+      T('sin herramientas de moderación', !q('.thread [data-act=pin]') && !q('.thread [data-act=hide]'));
+      q('#accountBtn').click();
+      T('aviso de 2FA para el equipo', !q('#staffMfaNotice').hidden && q('#reportsBtn').hidden && q('#mfaSection').open);
+      q('#mfaStart').click(); await w(80); q('#mfaCode').value = '123456'; q('#mfaConfirm').click(); await w(400);
+      T('activa y ya modera', q('#staffMfaNotice').hidden && !q('#reportsBtn').hidden);
+      q('#accountDialog').close();
+      q('.thread .thread-title').click(); await w(150);
+      T('herramientas tras activar', !!q('.thread [data-act=pin]'));
+    },
+    async modTools() {
+      await w(400);
+      await login('mod@x.test');
+      const S3 = '.thread[data-id="00000000-0000-4000-8000-000000000003"]';
+      q(`${S3} .thread-title`).click(); await w(150);
+      T('quitar foto visible', !!q(`${S3} [data-act=mod-image]`) && !!q(`${S3} .post-img`));
+      q(`${S3} [data-act=mod-image]`).click(); await w(30);
+      T('confirma foto', q('#confirmDialog').open && q('#confirmTitle').textContent.includes('foto'));
+      q('#confirmOk').click(); await w(200);
+      T('foto retirada', !q(`${S3} .post-img`) && !q(`${S3} [data-act=mod-image]`) && toast().includes('Foto retirada'), toast());
+      API.__seedReport();
+      q('#accountBtn').click(); q('#reportsBtn').click(); await w(150);
+      const item = q('.queue-item[data-report="rep-1"]');
+      T('cola con recuento y oculto', !!item && item.textContent.includes('3 denuncias') && item.textContent.includes('Oculto')
+        && !!item.querySelector('[data-queue=keep]') && !!item.querySelector('[data-queue=restore]') && !item.querySelector('[data-queue=hide]') && !!item.querySelector('[data-queue=image]'), item?.innerHTML);
+      T('cola escapa texto', !item.querySelector('.queue-text i'));
+      item.querySelector('[data-queue=ban]').click(); await w(30);
+      const bd = q('#banDialog');
+      T('diálogo de suspensión', bd.open && q('#banTitle').textContent.includes('Pepe') && q('#banForm').elements.days.value === '7' && document.activeElement.name === 'reason');
+      q('#banForm').requestSubmit(); await w(30); T('exige motivo', bd.open && q('#banError').textContent.includes('motivo'));
+      bd.querySelector('[data-close]').click(); await w(100); T('cancelar no suspende', !bd.open && !__calls.some((c) => c[0] === 'ban'));
+      item.querySelector('[data-queue=ban]').click(); await w(30);
+      const bf = q('#banForm').elements; bf.reason.value = 'Insultos'; [...bf.days].find((r) => r.value === '30').checked = true;
+      q('#banForm').requestSubmit(); await w(300);
+      const ban = __calls.find((c) => c[0] === 'ban');
+      T('suspende con días y motivo', !!ban && ban[1] === 'u-pepe' && ban[2] === true && ban[3] === 30 && ban[4] === 'Insultos', ban);
+      T('no vuelve a ocultar lo oculto', !__calls.some((c) => c[0] === 'moderate' && c[3] === 'hide'));
+      T('denuncia resuelta', __calls.some((c) => c[0] === 'resolveReport' && c[1] === 'rep-1' && c[2] === 'resolved') && !q('.queue-item[data-report="rep-1"]'));
+      q('#queueDialog').close();
+    },
+  });
   window.__run = async (name) => {
     ok = 0; fail.length = 0;
     try { await S[name](); } catch (e) { fail.push(`EXCEPCIÓN ${name}: ${e.message} tras ${ok} :: ${e.stack.split('\n')[1]}`); }

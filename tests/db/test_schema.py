@@ -13,10 +13,12 @@ db = psycopg.connect(srv.get_uri(), autocommit=True)
 db.execute("""
 create role anon nologin; create role authenticated nologin; create role service_role nologin;
 create schema auth;
-create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb);
+create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb, created_at timestamptz default now());
+create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users (id) on delete cascade, factor_type text default 'totp', status text);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.sub', true), '')::uuid $$;
+create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
 grant usage on schema auth, public to anon, authenticated, service_role;
-grant execute on function auth.uid() to anon, authenticated;
+grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
@@ -36,10 +38,11 @@ def signup(name):
                       (name + "@x.test", json.dumps({"username": name}))).fetchone()[0]
 
 class As:
-    def __init__(self, role, uid=None): self.role, self.uid = role, uid
+    def __init__(self, role, uid=None, aal="aal1"): self.role, self.uid, self.aal = role, uid, aal
     def q(self, sql, params=None):
         with psycopg.connect(srv.get_uri()) as c:
             c.execute("select set_config('request.jwt.sub', %s, true)", (str(self.uid) if self.uid else "",))
+            c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps({"aal": self.aal}) if self.uid else "",))
             c.execute(f"set local role {self.role}")
             cur = c.execute(sql, params)
             return cur.fetchall() if cur.description else None
@@ -447,6 +450,134 @@ M.q("select public.moderate('thread',%s,'hide')", (qp,))
 ok("oculto fuera del lote", [r[0] for r in anon.q("select thread_id from public.thread_polls(%s)", ([qp],))] == [])
 M.q("select public.moderate('thread',%s,'unhide')", (qp,))
 ok("lote limitado a 50", anon.err("select * from public.thread_polls(%s)", ([uuid.uuid4() for _ in range(80)],)) is None)
+
+# Seguridad
+db.execute((SUPA / "009_seguridad.sql").read_text(encoding="utf-8"))
+M2, J2, A2 = As("authenticated", mod_id, "aal2"), As("authenticated", admin_id, "aal2"), As("authenticated", alice, "aal2")
+for fn in ("check_terms('x')", "auto_hide('thread', null)", "mfa_pending(null)", "ban_active(true, null)", "term_text('x')", "normalize_blocked_term()"):
+    ok("ayudante cerrado " + fn.split("(")[0], "permission denied" in (A.err("select public." + fn) or ""))
+ok("tabla cerrada blocked_terms", "permission denied" in (A.err("select * from public.blocked_terms") or ""))
+# Verificación en dos pasos
+ok("mod sin 2FA no modera", M.err("select public.moderate('thread',%s,'pin')", (ti,)) == "MFA_SETUP_REQUIRED")
+ok("mod con 2FA modera", M2.err("select public.moderate('thread',%s,'pin')", (ti,)) is None)
+M2.q("select public.moderate('thread',%s,'unpin')", (ti,))
+ok("usuario con 2FA no es equipo", A2.err("select * from public.list_reports()") == "FORBIDDEN")
+ok("admin sin 2FA sí publica", J.err("select public.create_reply(%s,'admin sin codigo')", (ti,)) is None)
+m = J.q("select public.me()")[0][0]
+ok("me sin 2FA", m["aal"] == "aal1" and m["has_mfa"] is False and m["role"] == "admin", m)
+db.execute("insert into auth.mfa_factors (user_id, status) values (%s,'unverified')", (alice,))
+ok("factor sin verificar no exige código", A.err("select public.vote_thread(%s,1)", (ti,)) is None)
+db.execute("update auth.mfa_factors set status='verified' where user_id=%s", (alice,))
+ok("con 2FA y sin código no publica", A.err("select public.create_reply(%s,'sin codigo')", (ti,)) == "MFA_REQUIRED")
+ok("con 2FA y sin código no borra cuenta", A.err("select public.delete_my_account()") == "MFA_REQUIRED")
+ok("con 2FA y sin código no exporta", A.err("select public.export_my_data()") == "MFA_REQUIRED")
+m = A.q("select public.me()")[0][0]
+ok("me pide el código", m["has_mfa"] is True and m["aal"] == "aal1", m)
+ok("con código publica", A2.err("select public.create_reply(%s,'con codigo')", (ti,)) is None)
+db.execute("delete from auth.mfa_factors where user_id=%s", (alice,))
+db.execute("insert into auth.mfa_factors (user_id, status) values (%s,'verified')", (mod_id,))
+ok("mod con 2FA sin código", M.err("select * from public.list_reports()") == "MFA_REQUIRED")
+m = M2.q("select public.me()")[0][0]
+ok("me de mod con código", m["aal"] == "aal2" and m["has_mfa"] is True, m)
+# Suspensiones temporales
+sus = signup("suspenso"); SU = As("authenticated", sus)
+reps_ = [signup(f"rep{i}") for i in range(4)]
+db.execute("update public.profiles set created_at = now() - interval '5 days' where id = any(%s)", (reps_ + [sus],))
+RS = [As("authenticated", u) for u in reps_]
+ok("suspensión de 0 días", M2.err("select public.ban_user(%s,true,0,'x')", (sus,)) == "INVALID")
+ok("motivo demasiado largo", M2.err("select public.ban_user(%s,true,3,%s)", (sus, "x" * 201)) == "INVALID")
+ok("usuario no suspende", A.err("select public.ban_user(%s,true,3,'x')", (sus,)) == "FORBIDDEN")
+ok("mod sin código no suspende", M.err("select public.ban_user(%s,true,3,'x')", (sus,)) == "MFA_REQUIRED")
+ok("no se suspende al equipo", M2.err("select public.ban_user(%s,true,3,'x')", (admin_id,)) == "FORBIDDEN")
+M2.q("select public.ban_user(%s,true,3,'  Insultos  ')", (sus,))
+ok("suspendido no publica", SU.err("select public.create_reply(%s,'hola')", (ti,)) == "BANNED")
+m = SU.q("select public.me()")[0][0]
+ok("ve motivo y fecha", m["is_banned"] is True and m["ban_reason"] == "Insultos" and m["banned_until"] is not None, m)
+ok("registro con motivo", db.execute("select details from public.mod_log where action='user:ban' order by id desc limit 1").fetchone()[0] == "3 días · Insultos")
+db.execute("update public.profiles set banned_until = now() - interval '1 minute' where id=%s", (sus,))
+ok("suspensión cumplida deja publicar", SU.err("select public.create_reply(%s,'he vuelto')", (ti,)) is None)
+m = SU.q("select public.me()")[0][0]
+ok("me la levanta", m["is_banned"] is False and m["ban_reason"] is None and m["banned_until"] is None, m)
+ok("perfil limpio", db.execute("select is_banned, banned_until, ban_reason from public.profiles where id=%s", (sus,)).fetchone() == (False, None, None))
+M2.q("select public.ban_user(%s,true)", (sus,))
+ok("suspensión indefinida", SU.err("select public.create_reply(%s,'x')", (ti,)) == "BANNED" and SU.q("select public.me()")[0][0]["banned_until"] is None)
+ok("suspendido puede exportar", SU.err("select public.export_my_data()") is None)
+ok("registro indefinida", db.execute("select details from public.mod_log where action='user:ban' order by id desc limit 1").fetchone()[0] == "indefinida")
+M2.q("select public.ban_user(%s,false)", (sus,))
+ok("readmitido", SU.err("select public.create_reply(%s,'readmitido')", (ti,)) is None)
+# Ocultación automática
+fresh = signup("recien"); FR = As("authenticated", fresh)
+tah = SU.q("select public.create_thread('barra','Hilo denunciable','contenido polémico')")[0][0]
+REP = "select public.report_content(%s,%s,'acoso')"
+RS[0].q(REP, ("thread", tah)); RS[1].q(REP, ("thread", tah)); FR.q(REP, ("thread", tah))
+ok("2 denuncias y una cuenta nueva no ocultan", len(anon.q("select id from public.list_threads(p_thread=>%s)", (tah,))) == 1)
+RS[2].q(REP, ("thread", tah))
+ok("3 denuncias ocultan", anon.q("select id from public.list_threads(p_thread=>%s)", (tah,)) == [])
+ok("registro automático", db.execute("select count(*) from public.mod_log where action='thread:auto_hide' and target=%s and actor_id is null", (tah,)).fetchone()[0] == 1)
+ok("mod sin código no ve lo oculto", M.q("select id from public.list_threads(p_thread=>%s)", (tah,)) == [])
+ok("mod con código lo ve", len(M2.q("select id from public.list_threads(p_thread=>%s)", (tah,))) == 1)
+rows = M2.q("select kind, content_id, reports, content_hidden from public.list_reports() where content_id = %s", (tah,))
+ok("cola agrupada", rows == [("thread", tah, 4, True)], rows)
+rid = M2.q("select id from public.list_reports() where content_id=%s", (tah,))[0][0]
+M2.q("select public.resolve_report(%s,'dismissed')", (rid,))
+ok("resuelve todas las del contenido", db.execute("select count(*) from public.reports where thread_id=%s and status='open'", (tah,)).fetchone()[0] == 0)
+rmod = M2.q("select public.create_reply(%s,'respuesta del equipo')", (ti,))[0][0]
+for R in RS[:3]:
+    R.q(REP, ("reply", rmod))
+ok("lo del equipo no se oculta solo", any(x[0] == rmod for x in anon.q("select id from public.list_replies(%s)", (ti,))))
+ru = SU.q("select public.create_reply(%s,'respuesta mala')", (ti,))[0][0]
+before = anon.q("select reply_count from public.list_threads(p_thread=>%s)", (ti,))[0][0]
+for R in RS[:3]:
+    R.q(REP, ("reply", ru))
+ok("respuesta oculta por denuncias", all(x[0] != ru for x in anon.q("select id from public.list_replies(%s)", (ti,))))
+ok("contador al ocultar", anon.q("select reply_count from public.list_threads(p_thread=>%s)", (ti,))[0][0] == before - 1)
+# Filtro de palabras y dominios
+ok("usuario no gestiona el filtro", A.err("select public.add_blocked_term('tonto','word')") == "FORBIDDEN")
+ok("palabra normalizada", M2.q("select public.add_blocked_term('  Pálabro-Feo ','word')")[0][0] == "palabro feo")
+ok("dominio normalizado", M2.q("select public.add_blocked_term('https://www.Casino-Spam.com/promo','domain')")[0][0] == "casino-spam.com")
+ok("dominio inválido", M2.err("select public.add_blocked_term('no es dominio','domain')") == "INVALID")
+ok("palabra vacía", M2.err("select public.add_blocked_term('!!','word')") == "INVALID")
+ok("tipo inválido", M2.err("select public.add_blocked_term('algo','otro')") == "INVALID")
+ok("bloquea palabra", SU.err("select public.create_reply(%s,'eres un PALABRO, feo!')", (ti,)) == "BLOCKED_TERM")
+ok("bloquea en el título", SU.err("select public.create_thread('barra','Palabro feo aqui','cuerpo')") == "BLOCKED_TERM")
+ok("bloquea dominio", SU.err("select public.create_thread('barra','Oferta buena','entra en promo.casino-spam.com ya')") == "BLOCKED_TERM")
+rok = SU.q("select public.create_reply(%s,'palabrofeos y notcasino-spam.com.es pasan')", (ti,))[0][0]
+ok("no bloquea parecidos", rok is not None)
+ok("edición filtrada", SU.err("select public.edit_post('reply',%s,null,'palabro feo')", (rok,)) == "BLOCKED_TERM")
+ok("perfil filtrado", SU.err("select public.set_my_profile('Palabro Feo',null,null,null,null,null)") == "BLOCKED_TERM")
+ok("web filtrada", SU.err("select public.set_my_profile(null,null,null,null,'https://casino-spam.com',null)") == "BLOCKED_TERM")
+ok("lista del filtro", [r[0] for r in M2.q("select term from public.list_blocked_terms()")] == ["casino-spam.com", "palabro feo"])
+M2.q("select public.remove_blocked_term('palabro feo')")
+ok("quitar palabra", SU.err("select public.create_reply(%s,'palabro feo otra vez')", (ti,)) is None)
+ok("quitar inexistente", M2.err("select public.remove_blocked_term('nada')") == "NOT_FOUND")
+db.execute("insert into public.blocked_terms (term, kind) values ('ÑOÑO','word')")
+ok("alta desde SQL normalizada", db.execute("select term from public.blocked_terms where kind='word'").fetchone()[0] == "nono")
+# Fotos
+pimg, pimg2, pav = (f"{sus}/{uuid.uuid4()}.png" for _ in range(3))
+timg = SU.q("select public.create_thread('barra','Hilo con foto','cuerpo con foto',%s)", (pimg,))[0][0]
+ok("borrar propio devuelve la foto", SU.q("select public.delete_my_post('thread',%s)", (timg,))[0][0] == pimg)
+ok("foto desvinculada", db.execute("select image_path from public.threads where id=%s", (timg,)).fetchone()[0] is None)
+ok("borrar ajeno sigue prohibido", A.err("select public.delete_my_post('reply',%s)", (rok,)) == "FORBIDDEN")
+rimg = SU.q("select public.create_reply(%s,'respuesta con foto',null,%s)", (ti, pimg2))[0][0]
+ok("usuario no quita fotos", A.err("select public.mod_remove_image('reply',%s)", (rimg,)) == "FORBIDDEN")
+ok("mod quita foto", M2.q("select public.mod_remove_image('reply',%s)", (rimg,))[0][0] == pimg2)
+ok("foto ya quitada", M2.err("select public.mod_remove_image('reply',%s)", (rimg,)) == "NOT_FOUND")
+SU.q("select public.set_my_avatar(%s)", (pav,))
+ok("mod quita avatar", M2.q("select public.mod_remove_image('avatar',%s)", (sus,))[0][0] == pav and anon.q("select public.get_profile('suspenso')")[0][0]["avatar_path"] is None)
+ok("tipo de foto inválido", M2.err("select public.mod_remove_image('x',%s)", (sus,)) == "INVALID")
+ok("registro de foto", db.execute("select count(*) from public.mod_log where action in ('reply:remove_image','avatar:remove_image')").fetchone()[0] == 2)
+obj = f"{sus}/{uuid.uuid4()}.png"
+SU.q("insert into storage.objects (bucket_id,name) values ('media',%s)", (obj,))
+DEL = "delete from storage.objects where name=%s returning name"
+ok("usuario no borra archivo ajeno", A.q(DEL, (obj,)) == [])
+ok("mod sin código no borra archivo", M.q(DEL, (obj,)) == [])
+ok("mod con código borra archivo", M2.q(DEL, (obj,)) == [(obj,)])
+# Mis datos
+ex = SU.q("select public.export_my_data()")[0][0]
+ok("exporta perfil y correo", ex["profile"]["username"] == "suspenso" and ex["account"]["email"] == "suspenso@x.test" and "id" not in ex["profile"], ex.get("account"))
+ok("exporta mensajes", len(ex["threads"]) >= 2 and len(ex["replies"]) >= 3, (len(ex["threads"]), len(ex["replies"])))
+ok("exporta denuncias enviadas", len(RS[0].q("select public.export_my_data()")[0][0]["reports_sent"]) == 3)
+ok("anon no exporta", "permission denied" in (anon.err("select public.export_my_data()") or ""))
 
 # Borrado de cuenta
 A.q("select public.delete_my_post('thread',%s)", (t1,))

@@ -37,6 +37,11 @@ window.API = (() => {
 
   const home = () => new URL('./', location.href).href;
 
+  async function removeMedia(path) {
+    const { error } = await client.storage.from('media').remove([path]);
+    if (error) throw new Error(error.message);
+  }
+
   return {
     configured,
 
@@ -51,6 +56,21 @@ window.API = (() => {
     signOut: () => auth(client.auth.signOut()),
     resetPassword: (email, captchaToken) => auth(client.auth.resetPasswordForEmail(email, { redirectTo: home(), captchaToken })),
     updatePassword: (password) => auth(client.auth.updateUser({ password })),
+    updateEmail: (email) => auth(client.auth.updateUser({ email }, { emailRedirectTo: home() })),
+    signOutAll: () => auth(client.auth.signOut({ scope: 'global' })),
+
+    // Verificación en dos pasos (TOTP) de Supabase Auth.
+    mfaLevel: () => auth(client.auth.mfa.getAuthenticatorAssuranceLevel()),
+    async mfaFactors() { return (await auth(client.auth.mfa.listFactors())).totp || []; },
+    async mfaEnroll() {
+      // Un alta a medias deja un factor sin verificar que impediría empezar otra.
+      const all = (await auth(client.auth.mfa.listFactors())).all || [];
+      for (const f of all.filter((x) => x.status !== 'verified')) await auth(client.auth.mfa.unenroll({ factorId: f.id }));
+      return auth(client.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Foropayos ${new Date().toISOString().slice(0, 16)}` }));
+    },
+    mfaVerify: (factorId, code) => auth(client.auth.mfa.challengeAndVerify({ factorId, code })),
+    mfaUnenroll: (factorId) => auth(client.auth.mfa.unenroll({ factorId })),
+    exportData: () => rpc('export_my_data'),
 
     me: () => rpc('me'),
     usernameAvailable: (name) => rpc('username_available', { p_name: name }),
@@ -103,13 +123,25 @@ window.API = (() => {
     voteThread: (thread, value) => rpc('vote_thread', { p_thread: thread, p_value: value }),
     votePoll: (option) => rpc('vote_poll', { p_option: option }),
     report: (kind, id, reason, details) => rpc('report_content', { p_kind: kind, p_id: id, p_reason: reason, p_details: details }),
-    deleteMine: (kind, id) => rpc('delete_my_post', { p_kind: kind, p_id: id }),
+    // Al borrar algo propio, su foto se borra también del almacenamiento.
+    async deleteMine(kind, id) {
+      const path = await rpc('delete_my_post', { p_kind: kind, p_id: id });
+      if (path) await removeMedia(path).catch((e) => console.warn('[Foropayos] No se pudo borrar la foto:', e));
+    },
     async deleteAccount() {
       await purgeMyMedia().catch(() => {});
       return rpc('delete_my_account');
     },
     moderate: (kind, id, action) => rpc('moderate', { p_kind: kind, p_id: id, p_action: action }),
-    ban: (user, banned) => rpc('ban_user', { p_user: user, p_banned: banned }),
+    ban: (user, banned, days, reason) => rpc('ban_user', { p_user: user, p_banned: banned, p_days: days ?? null, p_reason: reason || null }),
+    // Devuelve false si la foto se ha quitado del mensaje pero el archivo no se ha podido borrar.
+    async modRemoveImage(kind, id) {
+      const path = await rpc('mod_remove_image', { p_kind: kind, p_id: id });
+      try { await removeMedia(path); return true; } catch (e) { console.warn('[Foropayos] No se pudo borrar la foto:', e); return false; }
+    },
+    blockedTerms: () => rpc('list_blocked_terms'),
+    addBlockedTerm: (term, kind) => rpc('add_blocked_term', { p_term: term, p_kind: kind }),
+    removeBlockedTerm: (term) => rpc('remove_blocked_term', { p_term: term }),
     listReports: () => rpc('list_reports'),
     resolveReport: (id, status) => rpc('resolve_report', { p_id: id, p_status: status }),
   };

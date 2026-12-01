@@ -1,8 +1,14 @@
 // Backend falso solo para probar la interfaz.
 window.API = (() => {
   const uid = () => crypto.randomUUID();
-  const roles = { 'mod@x.test': ['Modera', 'moderator'], 'ana@x.test': ['Ana', 'user'] };
-  let me = sessionStorage.mockAna ? { username: 'Ana', role: 'user', is_banned: false } : null, cb = null, fail = null;
+  // [usuario, rol, verificación en dos pasos activada, suspensión]
+  const roles = {
+    'mod@x.test': ['Modera', 'moderator', true], 'ana@x.test': ['Ana', 'user', false],
+    'dos@x.test': ['Dos', 'user', true], 'jefa@x.test': ['Jefa', 'admin', false],
+    'susp@x.test': ['Susp', 'user', false, { banned_until: '2099-12-08T20:30:00Z', ban_reason: 'Insultos <b>graves</b>' }],
+  };
+  const account = (username, role, mfa, ban) => ({ username, role, is_banned: !!ban, banned_until: null, ban_reason: null, ...(ban || {}), has_mfa: mfa, aal: role === 'moderator' ? 'aal2' : 'aal1' });
+  let me = sessionStorage.mockAna ? account('Ana', 'user', false) : null, cb = null, fail = null;
   const threads = [], replies = {};
   for (let i = 0; i < 25; i++) {
     const id = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
@@ -27,7 +33,7 @@ window.API = (() => {
     __notifs: notifs,
     __recovery() { cb('PASSWORD_RECOVERY', { user: { id: 'x' } }); },
     ...wrap({
-      signIn(email, pw) { if (pw !== 'password1') throw new Error('Invalid login credentials'); const [username, role] = roles[email]; me = { username, role, is_banned: false }; const session = { user: { id: email } }; setTimeout(() => cb('SIGNED_IN', session)); return { session }; },
+      signIn(email, pw) { if (pw !== 'password1') throw new Error('Invalid login credentials'); me = account(...roles[email]); const session = { user: { id: email } }; setTimeout(() => cb('SIGNED_IN', session)); return { session }; },
       signUp() { return { session: null }; },
       signOut() { me = null; setTimeout(() => cb('SIGNED_OUT', null)); return {}; },
       resetPassword() { return {}; }, updatePassword() { return {}; },

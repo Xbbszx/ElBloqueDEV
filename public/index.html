@@ -105,6 +105,7 @@
           <h2>Guardados</h2>
           <a class="link-btn" href="index.html">← Volver al inicio</a>
         </div>
+        <p class="ban-bar" id="banBar" role="status" hidden></p>
         <form class="quick" id="quickForm" novalidate hidden>
           <div class="quick-row">
             <span id="quickAvatar"></span>
@@ -250,6 +251,10 @@
       <label class="field" data-for="login signup newpass"><span>Contraseña</span>
         <input name="password" id="authPassword" type="password" maxlength="72">
       </label>
+      <label class="field" data-for="mfa"><span>Código de 6 cifras</span>
+        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456">
+      </label>
+      <p class="auth-hint" data-for="mfa">Tienes activada la verificación en dos pasos. Abre tu app de verificación y escribe el código que sale ahora para Foropayos.</p>
       <label class="check" data-for="signup">
         <input name="terms" type="checkbox">
         <span>Tengo al menos 16 años y acepto las <a href="condiciones.html" target="_blank" rel="noopener">condiciones</a> y la <a href="privacidad.html" target="_blank" rel="noopener">política de privacidad</a>.</span>
@@ -263,6 +268,7 @@
         <button class="link-btn" type="button" data-for="login" data-auth-mode="signup">Crear una cuenta</button>
         <button class="link-btn" type="button" data-for="login" data-auth-mode="reset">He olvidado mi contraseña</button>
         <button class="link-btn" type="button" data-for="signup reset" data-auth-mode="login">Ya tengo cuenta</button>
+        <button class="link-btn" type="button" data-for="mfa" id="mfaOtherAccount">Entrar con otra cuenta</button>
       </div>
     </form>
   </dialog>
@@ -272,19 +278,61 @@
       <h2 id="accountName"></h2>
       <button class="icon-btn" type="button" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
+    <p class="ban-bar" id="banNotice" hidden></p>
+    <p class="notice" id="staffMfaNotice" hidden>Para moderar tienes que activar la <b>verificación en dos pasos</b>. Mientras tanto, entras como cualquier usuario.</p>
     <div class="account-row">
       <a class="btn btn-ghost" id="profileLink" href="perfil.html">Ver mi perfil</a>
       <button class="btn btn-ghost" id="signOut" type="button">Cerrar sesión</button>
       <button class="btn btn-ghost" id="reportsBtn" type="button" hidden>Denuncias pendientes</button>
     </div>
-    <section class="account-section">
-      <h3>Eliminar mi cuenta</h3>
+    <details class="account-section" id="mfaSection">
+      <summary>Verificación en dos pasos <span class="state-pill" id="mfaState">Desactivada</span></summary>
+      <p>Además de la contraseña, al entrar te pediremos un código de 6 cifras de una app como Google Authenticator, Microsoft Authenticator o Aegis. Aunque alguien consiga tu contraseña, no podrá entrar.</p>
+      <div class="mfa-enroll" id="mfaEnroll" hidden>
+        <p><b>1.</b> Escanea este código con la app.</p>
+        <img id="mfaQr" alt="Código QR para añadir Foropayos a tu app de verificación" width="176" height="176">
+        <p class="mfa-secret">¿No puedes escanearlo? Añade la cuenta a mano con esta clave: <code id="mfaSecret"></code></p>
+        <label class="field"><span><b>2.</b> Escribe el código que te da la app</span>
+          <input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456">
+        </label>
+        <button class="btn btn-primary" id="mfaConfirm" type="button">Confirmar y activar</button>
+      </div>
+      <div class="account-row">
+        <button class="btn btn-ghost" id="mfaStart" type="button">Activar</button>
+        <button class="btn btn-ghost btn-danger" id="mfaOff" type="button" hidden>Desactivar</button>
+      </div>
+      <p class="form-error" id="mfaError" role="alert"></p>
+    </details>
+    <details class="account-section">
+      <summary>Correo y contraseña</summary>
+      <form class="inline-form" id="emailForm" novalidate>
+        <label class="field"><span>Correo nuevo</span><input name="email" type="email" autocomplete="email" maxlength="254"></label>
+        <button class="btn btn-ghost" type="submit">Cambiar correo</button>
+      </form>
+      <form class="inline-form" id="passForm" novalidate>
+        <label class="field"><span>Contraseña nueva (mínimo 8)</span><input name="password" type="password" autocomplete="new-password" maxlength="72"></label>
+        <button class="btn btn-ghost" type="submit">Cambiar contraseña</button>
+      </form>
+      <p class="form-error" id="credError" role="alert"></p>
+    </details>
+    <details class="account-section">
+      <summary>Sesiones abiertas</summary>
+      <p>¿Has entrado desde un ordenador ajeno o has perdido el móvil? Cierra la sesión en todos los sitios a la vez.</p>
+      <button class="btn btn-ghost" id="signOutAll" type="button">Cerrar sesión en todos los dispositivos</button>
+    </details>
+    <details class="account-section">
+      <summary>Tus datos</summary>
+      <p>Descarga una copia de todo lo que Foropayos guarda sobre ti: perfil, mensajes, votos, a quién sigues y tus denuncias. Es un archivo JSON.</p>
+      <button class="btn btn-ghost" id="exportData" type="button">Descargar mis datos</button>
+    </details>
+    <details class="account-section">
+      <summary>Eliminar mi cuenta</summary>
       <p>Se borran tu perfil, tu correo, tus votos y tus imágenes. Tus mensajes quedarán como «Usuario eliminado»; bórralos antes si no quieres que sigan visibles. No se puede deshacer.</p>
       <label class="field"><span>Escribe tu nombre de usuario para confirmar</span>
         <input id="deleteConfirm" autocomplete="off">
       </label>
       <button class="btn btn-ghost btn-danger" id="deleteAccount" type="button" disabled>Eliminar definitivamente</button>
-    </section>
+    </details>
   </dialog>
 
   <dialog id="reportDialog" class="composer" aria-labelledby="reportTitle">
@@ -319,6 +367,32 @@
       <button class="icon-btn" type="button" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <div class="queue-list" id="queue"></div>
+  </dialog>
+
+  <dialog id="banDialog" class="composer" aria-labelledby="banTitle">
+    <form id="banForm" novalidate>
+      <div class="composer-head">
+        <h2 id="banTitle">Suspender</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="dialog-note">Se ocultará el contenido denunciado y no podrá publicar, responder ni votar. Verá el motivo y hasta cuándo dura.</p>
+      <fieldset class="ban-days">
+        <legend>¿Cuánto tiempo?</legend>
+        <label><input type="radio" name="days" value="1"><span>1 día</span></label>
+        <label><input type="radio" name="days" value="3"><span>3 días</span></label>
+        <label><input type="radio" name="days" value="7" checked><span>1 semana</span></label>
+        <label><input type="radio" name="days" value="30"><span>1 mes</span></label>
+        <label><input type="radio" name="days" value=""><span>Indefinida</span></label>
+      </fieldset>
+      <label class="field"><span>Motivo (lo verá la persona)</span>
+        <input name="reason" maxlength="200" placeholder="Por ejemplo: insultos a otros usuarios">
+      </label>
+      <p class="form-error" id="banError" role="alert"></p>
+      <div class="composer-actions">
+        <button class="btn btn-ghost" type="button" data-close>Mejor no</button>
+        <button class="btn btn-primary" type="submit">Sí, a la calle</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="confirmDialog" class="composer confirm" aria-labelledby="confirmTitle" aria-describedby="confirmText">
