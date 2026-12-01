@@ -4,11 +4,11 @@ window.API = (() => {
   // [usuario, rol, verificación en dos pasos activada, suspensión]
   const roles = {
     'mod@x.test': ['Modera', 'moderator', true], 'ana@x.test': ['Ana', 'user', false],
-    'dos@x.test': ['Dos', 'user', true], 'jefa@x.test': ['Jefa', 'admin', false],
+    'dos@x.test': ['Dos', 'user', true], 'jefa@x.test': ['Jefa', 'admin', false], 'boss@x.test': ['Boss', 'admin', true],
     'susp@x.test': ['Susp', 'user', false, { banned_until: '2099-12-08T20:30:00Z', ban_reason: 'Insultos <b>graves</b>' }],
   };
-  const account = (username, role, mfa, ban) => ({ username, role, is_banned: !!ban, banned_until: null, ban_reason: null, ...(ban || {}), has_mfa: mfa, aal: role === 'moderator' ? 'aal2' : 'aal1' });
-  let me = sessionStorage.mockAna ? account('Ana', 'user', false) : null, cb = null, fail = null;
+  const account = (username, role, mfa, ban) => ({ username, role, is_banned: !!ban, banned_until: null, ban_reason: null, ...(ban || {}), has_mfa: mfa, aal: mfa && username !== 'Dos' ? 'aal2' : 'aal1' });
+  let me = sessionStorage.mockUser ? account(...roles[sessionStorage.mockUser]) : sessionStorage.mockAna ? account('Ana', 'user', false) : null, cb = null, fail = null;
   const threads = [], replies = {};
   for (let i = 0; i < 25; i++) {
     const id = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;

@@ -7,7 +7,7 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 ### 1. Supabase
 
 1. Crea un proyecto en [supabase.com](https://supabase.com), preferiblemente en una región de la UE.
-2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql` y por último `supabase/009_seguridad.sql`.
+2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql`, `supabase/009_seguridad.sql` y por último `supabase/010_admin.sql`.
 3. En **Authentication > Sign In / Providers > Email**, deja activado **Confirm email**.
 4. En **Authentication > Providers/Policies**, sube la longitud mínima de contraseña a 8 y activa la protección contra contraseñas filtradas si tu plan la incluye.
 5. En **Authentication > Multi-Factor**, deja activado **TOTP** (viene activado de serie). Sin él no funciona la verificación en dos pasos, que es obligatoria para moderar.
@@ -35,6 +35,18 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 
 ## Moderación
 
+El equipo tiene su propio panel en `admin.html` (enlace «Panel del equipo» en «Mi cuenta»), que no aparece en buscadores. Para entrar hace falta ser moderador o administrador y tener activada la verificación en dos pasos. Desde ahí se puede:
+
+- **Resumen:** miembros, actividad y denuncias, con gráficas de los últimos 14 días.
+- **Denuncias:** las pendientes, agrupadas por mensaje, y el historial de las ya gestionadas, con quién las resolvió.
+- **Usuarios:** buscar, ver la ficha de cada persona (mensajes, denuncias recibidas, historial), suspender, readmitir y quitar su foto o su portada. Solo la administración cambia roles, y nunca el suyo propio.
+- **Registro:** todo lo que ha hecho el equipo, y lo que el foro ha hecho solo.
+- **Contenido:** mover hilos de mesa y gestionar la encuesta de portada.
+- **Anuncio:** un aviso fijo arriba en todas las páginas, con duración opcional.
+- **Filtro:** las palabras y webs bloqueadas.
+
+Lo que sigue también se puede hacer por SQL:
+
 - Nombrar moderador: `update public.profiles set role = 'moderator' where username = 'NOMBRE';`
 - **El equipo necesita la verificación en dos pasos.** Sin ella, moderadores y administradores entran como un usuario más y la web les avisa en «Mi cuenta».
 - Moderadores y administradores ven acciones extra en cada hilo (fijar, cerrar, ocultar, quitar foto) y **Denuncias pendientes** en «Mi cuenta».
@@ -50,7 +62,7 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 
 ## Encuesta
 
-Solo puede haber una activa:
+Se gestiona desde el panel del equipo («Contenido»). Por SQL, solo puede haber una activa:
 
 ```sql
 update public.polls set active = false where active;

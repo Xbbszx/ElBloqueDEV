@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Panel del equipo · Foropayos</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#F2694E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script src="js/theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="forum.css">
+  <link rel="stylesheet" href="tendencias.css">
+</head>
+<body data-page="admin">
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="brand" href="index.html" aria-label="Foropayos, inicio">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <path class="bm-fill" d="M6 4h28a4 4 0 0 1 4 4v19a4 4 0 0 1-4 4H19l-9 7v-7H6a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"/>
+          <circle cx="14" cy="14" r="2.5"/><circle cx="26" cy="14" r="2.5"/>
+          <path class="bm-smile" d="M12 21c4 4 12 4 16 0"/>
+        </svg>
+        <span>Foropayos</span>
+      </a>
+      <div class="top-actions">
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="Cambiar entre tema claro y oscuro">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap admin">
+    <section class="admin-gate" id="gate" aria-live="polite"><p>Comprobando quién eres…</p></section>
+
+    <div id="panel" hidden>
+      <div class="admin-head">
+        <h1>Panel del equipo</h1>
+        <p id="adminWho"></p>
+      </div>
+      <div class="mode-tabs admin-tabs" role="tablist" aria-label="Secciones del panel">
+        <button type="button" role="tab" data-tab="resumen">Resumen</button>
+        <button type="button" role="tab" data-tab="denuncias">Denuncias <span class="count-pill" id="openCount" hidden></span></button>
+        <button type="button" role="tab" data-tab="usuarios">Usuarios</button>
+        <button type="button" role="tab" data-tab="registro">Registro</button>
+        <button type="button" role="tab" data-tab="contenido">Contenido</button>
+        <button type="button" role="tab" data-tab="anuncio">Anuncio</button>
+        <button type="button" role="tab" data-tab="filtro">Filtro</button>
+      </div>
+
+      <section class="admin-panel" role="tabpanel" data-panel="resumen" aria-label="Resumen">
+        <div class="stat-grid" id="tiles"></div>
+        <h2 class="admin-sub">Últimos 14 días</h2>
+        <div class="chart-grid" id="charts"></div>
+        <details class="data-table">
+          <summary>Ver los datos en una tabla</summary>
+          <div class="table-scroll"><table id="daysTable"></table></div>
+        </details>
+      </section>
+
+      <section class="admin-panel" role="tabpanel" data-panel="denuncias" aria-label="Denuncias" hidden>
+        <div class="admin-tools">
+          <div class="seg" role="group" aria-label="Qué denuncias ver">
+            <button type="button" data-rview="open" aria-pressed="true">Pendientes</button>
+            <button type="button" data-rview="closed" aria-pressed="false">Ya gestionadas</button>
+          </div>
+          <label class="field-inline"><span>Motivo</span>
+            <select id="reasonFilter">
+              <option value="">Todos</option><option value="spam">Spam</option><option value="acoso">Acoso o insultos</option>
+              <option value="ilegal">Contenido ilegal</option><option value="otro">Otro</option>
+            </select>
+          </label>
+          <label class="field-inline" id="statusFilterWrap" hidden><span>Resultado</span>
+            <select id="statusFilter"><option value="">Todas</option><option value="resolved">Resueltas</option><option value="dismissed">Descartadas</option></select>
+          </label>
+        </div>
+        <div class="queue-list" id="reports"></div>
+        <div class="more-wrap"><button class="btn btn-ghost" id="reportsMore" type="button" hidden>Cargar más</button></div>
+      </section>
+
+      <section class="admin-panel" role="tabpanel" data-panel="usuarios" aria-label="Usuarios" hidden>
+        <div class="admin-tools">
+          <label class="field-inline grow"><span class="sr">Buscar usuarios</span>
+            <input id="userSearch" type="search" placeholder="Buscar por @usuario o nombre" maxlength="40" autocomplete="off">
+          </label>
+        </div>
+        <div class="chips" id="userFilters" role="group" aria-label="Filtrar usuarios">
+          <button class="chip" type="button" data-ufilter="all" aria-pressed="true">Todos</button>
+          <button class="chip" type="button" data-ufilter="new" aria-pressed="false">Nuevos</button>
+          <button class="chip" type="button" data-ufilter="reported" aria-pressed="false">Con denuncias</button>
+          <button class="chip" type="button" data-ufilter="banned" aria-pressed="false">Suspendidos</button>
+          <button class="chip" type="button" data-ufilter="staff" aria-pressed="false">Equipo</button>
+        </div>
+        <ul class="user-list" id="users"></ul>
+        <div class="more-wrap"><button class="btn btn-ghost" id="usersMore" type="button" hidden>Cargar más</button></div>
+      </section>
+
+      <section class="admin-panel" role="tabpanel" data-panel="registro" aria-label="Registro" hidden>
+        <div class="admin-tools">
+          <label class="field-inline"><span>Mostrar</span>
+            <select id="logFilter">
+              <option value="">Todo</option><option value="user">Usuarios</option><option value="thread">Hilos</option>
+              <option value="reply">Respuestas</option><option value="report">Denuncias</option><option value="avatar">Fotos de perfil</option>
+              <option value="term">Filtro</option><option value="poll">Encuestas</option><option value="announce">Anuncios</option>
+            </select>
+          </label>
+        </div>
+        <ol class="log-list" id="log"></ol>
+        <div class="more-wrap"><button class="btn btn-ghost" id="logMore" type="button" hidden>Cargar más</button></div>
+      </section>
+
+      <section class="admin-panel" role="tabpanel" data-panel="contenido" aria-label="Contenido" hidden>
+        <div class="admin-card">
+          <h2 class="admin-sub">Mover un hilo de mesa</h2>
+          <p class="dialog-note">Busca por texto o pega el enlace del hilo.</p>
+          <form class="inline-form" id="threadSearch" novalidate>
+            <label class="field"><span class="sr">Buscar hilo</span><input name="q" type="search" maxlength="200" placeholder="Texto del hilo o enlace" autocomplete="off"></label>
+            <button class="btn btn-ghost" type="submit">Buscar</button>
+          </form>
+          <ul class="move-list" id="threadResults"></ul>
+        </div>
+        <div class="admin-card">
+          <h2 class="admin-sub">Encuesta de portada</h2>
+          <ul class="poll-admin" id="polls"></ul>
+          <details class="account-section" id="newPollBox">
+            <summary>Nueva encuesta</summary>
+            <form id="pollForm" novalidate>
+              <label class="field"><span>Pregunta</span><input name="question" maxlength="140" placeholder="¿Cuál es el mejor bocadillo?"></label>
+              <div class="poll-opts-grid">
+                <label class="field"><span>Opción 1</span><input name="opt" maxlength="60"></label>
+                <label class="field"><span>Opción 2</span><input name="opt" maxlength="60"></label>
+                <label class="field"><span>Opción 3 (opcional)</span><input name="opt" maxlength="60"></label>
+                <label class="field"><span>Opción 4 (opcional)</span><input name="opt" maxlength="60"></label>
+                <label class="field"><span>Opción 5 (opcional)</span><input name="opt" maxlength="60"></label>
+                <label class="field"><span>Opción 6 (opcional)</span><input name="opt" maxlength="60"></label>
+              </div>
+              <label class="check"><input name="activate" type="checkbox" checked><span>Ponerla ya en la portada (sustituye a la actual)</span></label>
+              <p class="form-error" id="pollError" role="alert"></p>
+              <div class="composer-actions"><button class="btn btn-primary" type="submit">Crear encuesta</button></div>
+            </form>
+          </details>
+        </div>
+      </section>
+
+      <section class="admin-panel" role="tabpanel" data-panel="anuncio" aria-label="Anuncio" hidden>
+        <div class="admin-card">
+          <h2 class="admin-sub">Anuncio fijo</h2>
+          <p class="dialog-note">Aparece arriba en todas las páginas. Cada persona puede cerrarlo, y vuelve a salir si publicáis otro.</p>
+          <div id="currentAnnounce"></div>
+          <form id="announceForm" novalidate>
+            <label class="field"><span>Texto <small id="announceCount">0/280</small></span>
+              <textarea name="body" rows="3" maxlength="280" placeholder="Esta noche cerramos un rato por mantenimiento."></textarea>
+            </label>
+            <fieldset class="ban-days">
+              <legend>Tono</legend>
+              <label><input type="radio" name="tone" value="info" checked><span>Información</span></label>
+              <label><input type="radio" name="tone" value="warn"><span>Aviso</span></label>
+              <label><input type="radio" name="tone" value="party"><span>Celebración</span></label>
+            </fieldset>
+            <label class="field"><span>Duración</span>
+              <select name="hours">
+                <option value="">Hasta que lo quitemos</option><option value="1">1 hora</option><option value="6">6 horas</option>
+                <option value="24">1 día</option><option value="72">3 días</option><option value="168">1 semana</option>
+              </select>
+            </label>
+            <p class="form-error" id="announceError" role="alert"></p>
+            <div class="composer-actions"><button class="btn btn-primary" type="submit">Publicar anuncio</button></div>
+          </form>
+        </div>
+      </section>
+
+      <section class="admin-panel" role="tabpanel" data-panel="filtro" aria-label="Filtro" hidden>
+        <div class="admin-card">
+          <h2 class="admin-sub">Palabras y webs bloqueadas</h2>
+          <p class="dialog-note">Se rechazan los mensajes, títulos y perfiles que las contengan. Las palabras se buscan enteras y sin distinguir mayúsculas ni tildes. Una web bloquea también sus subdominios.</p>
+          <form class="inline-form" id="termForm" novalidate>
+            <label class="field"><span>Palabra, frase o web</span><input name="term" maxlength="100" autocomplete="off" placeholder="por ejemplo: casino-spam.com"></label>
+            <label class="field field-narrow"><span>Tipo</span>
+              <select name="kind"><option value="word">Palabra o frase</option><option value="domain">Web</option></select>
+            </label>
+            <button class="btn btn-primary" type="submit">Añadir</button>
+          </form>
+          <p class="form-error" id="termError" role="alert"></p>
+          <div class="term-cols">
+            <div><h3>Palabras</h3><ul class="term-list" id="wordList"></ul></div>
+            <div><h3>Webs</h3><ul class="term-list" id="domainList"></ul></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="userDialog" class="composer composer-wide" aria-labelledby="userDialogTitle">
+    <div class="composer-head">
+      <h2 id="userDialogTitle">Ficha</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div id="userDetail"></div>
+  </dialog>
+
+  <dialog id="banDialog" class="composer" aria-labelledby="banTitle">
+    <form id="banForm" novalidate>
+      <div class="composer-head">
+        <h2 id="banTitle">Suspender</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="dialog-note">No podrá publicar, responder ni votar. Verá el motivo y hasta cuándo dura.</p>
+      <fieldset class="ban-days">
+        <legend>¿Cuánto tiempo?</legend>
+        <label><input type="radio" name="days" value="1"><span>1 día</span></label>
+        <label><input type="radio" name="days" value="3"><span>3 días</span></label>
+        <label><input type="radio" name="days" value="7" checked><span>1 semana</span></label>
+        <label><input type="radio" name="days" value="30"><span>1 mes</span></label>
+        <label><input type="radio" name="days" value=""><span>Indefinida</span></label>
+      </fieldset>
+      <label class="field"><span>Motivo (lo verá la persona)</span>
+        <input name="reason" maxlength="200" placeholder="Por ejemplo: insultos a otros usuarios">
+      </label>
+      <p class="form-error" id="banError" role="alert"></p>
+      <div class="composer-actions">
+        <button class="btn btn-ghost" type="button" data-close>Mejor no</button>
+        <button class="btn btn-primary" type="submit">Sí, a la calle</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmDialog" class="composer confirm" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+    <span class="confirm-sticker" id="confirmIcon" aria-hidden="true"></span>
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText"></p>
+    <div class="composer-actions">
+      <button class="btn btn-ghost" id="confirmCancel" type="button">Mejor no</button>
+      <button class="btn btn-primary" id="confirmOk" type="button"></button>
+    </div>
+  </dialog>
+
+  <div class="chart-tip" id="chartTip" role="tooltip" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/shared.js"></script>
+  <script src="js/notifs.js"></script>
+  <script src="js/nav.js"></script>
+  <script src="js/header.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

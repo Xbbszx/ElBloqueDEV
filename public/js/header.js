@@ -34,6 +34,7 @@
     <a href="perfil.html" data-my-profile>Ver mi perfil</a>
     <a href="index.html?vista=guardados">Guardados</a>
     <a href="index.html?cuenta=1">Ajustes y seguridad</a>
+    <a href="admin.html" data-admin-link hidden>Panel del equipo</a>
     <button type="button" data-signout>Cerrar sesión</button>`;
   document.body.append(menu);
 
@@ -73,6 +74,7 @@
     account.innerHTML = `${avatar(me.username, me.avatar_path)}<span class="hide-sm">${esc(name)}</span>`;
     menu.querySelector('.account-menu-name').innerHTML = `<b>${esc(name)}</b><span>@${esc(me.username)}</span>`;
     menu.querySelector('[data-my-profile]').href = `perfil.html?u=${encodeURIComponent(me.username)}`;
+    menu.querySelector('[data-admin-link]').hidden = !['moderator', 'admin'].includes(me.role);
     login.hidden = true;
     account.hidden = false;
   });

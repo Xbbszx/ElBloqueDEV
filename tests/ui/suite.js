@@ -622,7 +622,7 @@
       await w(400);
       const vw = innerWidth;
       T('sin scroll lateral', document.documentElement.scrollWidth <= vw, document.documentElement.scrollWidth);
-      const over = qa('header *, main *').filter((e) => !e.closest('.ticker,.mode-tabs,#topics,.chips') && e.getBoundingClientRect().right > vw + 1).map((e) => e.className || e.tagName);
+      const over = qa('header *, main *').filter((e) => !e.closest('.ticker,.mode-tabs,#topics,.chips,.table-scroll') && e.getBoundingClientRect().right > vw + 1).map((e) => e.className || e.tagName);
       const bar = q('.bottomnav');
       T('barra inferior', !!bar && getComputedStyle(bar).display !== 'none' && bar.getBoundingClientRect().bottom <= innerHeight + 1 && !!bar.querySelector('.nav-publish'));
       T('menú superior oculto', getComputedStyle(q('.mainnav')).display === 'none');
@@ -743,6 +743,154 @@
       T('no vuelve a ocultar lo oculto', !__calls.some((c) => c[0] === 'moderate' && c[3] === 'hide'));
       T('denuncia resuelta', __calls.some((c) => c[0] === 'resolveReport' && c[1] === 'rep-1' && c[2] === 'resolved') && !q('.queue-item[data-report="rep-1"]'));
       q('#queueDialog').close();
+    },
+  });
+  const calls = (name) => (window.__calls || []).filter((c) => c[0] === name);
+  Object.assign(S, {
+    async adminGate() {
+      await w(450);
+      const g = q('#gate');
+      const who = sessionStorage.mockUser || (sessionStorage.mockAna ? 'ana' : 'anon');
+      T('panel cerrado', q('#panel').hidden && !g.hidden);
+      if (who === 'anon') T('pide entrar', g.textContent.includes('solo para el equipo') && !!g.querySelector('a[href="index.html?entrar=1"]'));
+      if (who === 'ana') T('usuario normal fuera', g.textContent.includes('solo para el equipo') && !g.querySelector('a[href="index.html?entrar=1"]'));
+      if (who === 'jefa@x.test') T('equipo sin 2FA', g.textContent.includes('verificación en dos pasos') && !!g.querySelector('a[href="index.html?cuenta=1"]'));
+      if (who === 'dos@x.test') T('falta el código', g.textContent.includes('código') && !!g.querySelector('a[href="index.html?entrar=1"]'));
+      T('sin anuncio en el panel', !q('.announce:not(.announce-preview)'));
+      T('noindex', q('meta[name=robots]')?.content.includes('noindex'));
+    },
+    async admin() {
+      await w(500);
+      T('panel abierto', !q('#panel').hidden && q('#gate').hidden && q('#adminWho').textContent.includes('@Modera'));
+      T('pestaña inicial', q('[data-tab=resumen]').getAttribute('aria-selected') === 'true' && location.hash === '#resumen');
+      T('8 cifras', qa('.stat-tile').length === 8 && q('.stat-tile.warn b').textContent === '2');
+      T('4 gráficas de 14 días', qa('.mini-chart').length === 4 && qa('.mini-chart').every((c) => c.querySelectorAll('.col').length === 14));
+      T('tabla de datos', qa('#daysTable tbody tr').length === 14 && q('#daysTable thead').textContent.includes('Denuncias'));
+      const col = qa('.mini-chart')[1].querySelectorAll('.col')[13];
+      col.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      T('etiqueta al pasar', !q('#chartTip').hidden && q('#chartTip').textContent.includes('13 hilos'), q('#chartTip').textContent);
+      q('#charts').dispatchEvent(new PointerEvent('pointerleave'));
+      T('barra vacía sin altura', qa('.mini-chart')[3].querySelector('.col .bar').style.getPropertyValue('--h') === '0%');
+      T('contador de denuncias', !q('#openCount').hidden);
+      // Denuncias
+      API.__seedReport();
+      q('[data-tab=denuncias]').click(); await w(150);
+      T('cambia de pestaña', !q('[data-panel=denuncias]').hidden && q('[data-panel=resumen]').hidden && location.hash === '#denuncias');
+      T('pendientes', !!q('#reports .queue-item[data-report="rep-1"]') && !q('#reports .queue-text i'));
+      q('#reasonFilter').value = 'spam'; q('#reasonFilter').dispatchEvent(new Event('change')); await w(30);
+      T('filtra por motivo', !q('#reports .queue-item[data-report="rep-1"]'));
+      q('#reasonFilter').value = ''; q('#reasonFilter').dispatchEvent(new Event('change')); await w(30);
+      q('#reports [data-report="rep-1"] [data-queue=user]').click(); await w(150);
+      T('ficha desde la denuncia', q('#userDialog').open && q('#userDialogTitle').textContent === 'José <b>Pérez</b>');
+      q('#userDialog').close();
+      q('#reports [data-report="rep-1"] [data-queue=restore]').click(); await w(200);
+      T('vuelve a mostrar', calls('moderate').some((c) => c[3] === 'unhide') && calls('resolveReport').some((c) => c[1] === 'rep-1' && c[2] === 'dismissed'));
+      q('[data-rview=closed]').click(); await w(150);
+      T('gestionadas', qa('#reports .queue-item').length === 30 && !q('#reportsMore').hidden && !q('#statusFilterWrap').hidden && q('#reports').textContent.includes('Por Modera'));
+      q('#reportsMore').click(); await w(150); T('carga más gestionadas', qa('#reports .queue-item').length === 35 && q('#reportsMore').hidden);
+      q('#statusFilter').value = 'dismissed'; q('#statusFilter').dispatchEvent(new Event('change')); await w(150);
+      T('filtra resultado', calls('reportHistory').pop()[1] === 'dismissed' && q('#reports').textContent.includes('Descartada') && !q('#reports').textContent.includes('Resuelta'));
+      // Usuarios
+      q('[data-tab=usuarios]').click(); await w(150);
+      T('lista de usuarios', qa('#users .user-row').length === 3 && q('#users').textContent.includes('José <b>Pérez</b>') && !q('#users .user-name b b'));
+      T('etiquetas', q('#users').textContent.includes('Suspendido') && q('#users').textContent.includes('Con 2FA'));
+      const us = q('#userSearch'); us.value = '@luz'; us.dispatchEvent(new Event('input')); await w(450);
+      T('busca usuarios', qa('#users .user-row').length === 1 && calls('adminUsers').pop()[1] === '@luz');
+      us.value = ''; us.dispatchEvent(new Event('input')); await w(450);
+      q('[data-ufilter=staff]').click(); await w(150);
+      T('filtra equipo', qa('#users .user-row').length === 1 && q('[data-ufilter=staff]').getAttribute('aria-pressed') === 'true');
+      q('[data-ufilter=all]').click(); await w(150);
+      q('#users [data-user="u-pepe"]').click(); await w(150);
+      const ud = q('#userDialog');
+      T('ficha', ud.open && q('#userDetail').textContent.includes('Hilo <b>uno</b>') && q('#userDetail').textContent.includes('oculto') && q('#userDetail').textContent.includes('Automático') && !q('#userDetail .detail-list b b'));
+      T('moderación no cambia roles', !q('#roleForm'));
+      q('#userDetail [data-uact=ban]').click(); await w(30);
+      T('suspender desde ficha', q('#banDialog').open && q('#banTitle').textContent.includes('@Pepe'));
+      const bf = q('#banForm').elements; bf.reason.value = 'Spam'; q('#banForm').requestSubmit(); await w(250);
+      T('suspendido', calls('ban').some((c) => c[1] === 'u-pepe' && c[2] === true && c[3] === 7 && c[4] === 'Spam') && ud.open && !!q('#userDetail [data-uact=unban]'));
+      q('#userDetail [data-uact=unban]').click(); await w(30); q('#confirmOk').click(); await w(250);
+      T('readmitido', calls('ban').some((c) => c[1] === 'u-pepe' && c[2] === false) && !!q('#userDetail [data-uact=ban]'));
+      q('#userDetail [data-uact=avatar]').click(); await w(30); q('#confirmOk').click(); await w(250);
+      T('quita foto de perfil', calls('modRemoveImage').some((c) => c[1] === 'avatar' && c[2] === 'u-pepe'));
+      ud.close();
+      // Registro
+      q('[data-tab=registro]').click(); await w(150);
+      const lg = q('#log').textContent;
+      T('registro legible', lg.includes('Modera suspendió a @Luz') && lg.includes('Automático se ocultó por denuncias el hilo Hilo <b>malo</b>') && lg.includes('«palabro»') && !q('#log b b'), lg.slice(0, 200));
+      T('enlaces del registro', !!q('#log a[href="perfil.html?u=Luz"]') && !!q('#log a[href^="index.html?hilo="]'));
+      q('#logFilter').value = 'user'; q('#logFilter').dispatchEvent(new Event('change')); await w(150);
+      T('filtra registro', qa('#log li').length === 1 && calls('modLog').pop()[1] === 'user');
+      // Contenido
+      q('[data-tab=contenido]').click(); await w(150);
+      const ts = q('#threadSearch'); ts.elements.q.value = 'Hilo de prueba 3'; ts.requestSubmit(); await w(150);
+      T('busca hilos', qa('#threadResults li[data-thread]').length >= 1);
+      const li = q('#threadResults li[data-thread]'); q('select', li).value = 'cocina'; li.querySelector('[data-move]').click(); await w(150);
+      T('mueve hilo', calls('moveThread').some((c) => c[1] === li.dataset.thread && c[2] === 'cocina') && toast().includes('Cocina'));
+      ts.elements.q.value = 'https://foropayos.es/index.html?hilo=00000000-0000-4000-8000-000000000004'; ts.requestSubmit(); await w(150);
+      T('busca por enlace', qa('#threadResults li[data-thread]').length === 1 && q('#threadResults li').dataset.thread.endsWith('000000000004'));
+      T('encuestas', qa('#polls li').length === 2 && q('#polls li.is-active').textContent.includes('En portada') && !q('#polls b b'));
+      q('#polls [data-poll="7"] [data-poll-act=activate]').click(); await w(200);
+      T('pone en portada', calls('setActivePoll').pop()[1] === 7 && q('#polls li.is-active').dataset.poll === '7');
+      q('#newPollBox').open = true;
+      const pf = q('#pollForm').elements; pf.question.value = '¿Ok?'; q('#pollForm').requestSubmit(); await w(30);
+      T('pregunta corta', q('#pollError').textContent.includes('5'));
+      pf.question.value = '¿Cerveza o vino?'; [...pf.opt][0].value = 'Cerveza'; q('#pollForm').requestSubmit(); await w(30);
+      T('dos opciones', q('#pollError').textContent.includes('dos'));
+      [...pf.opt][1].value = 'Vino'; q('#pollForm').requestSubmit(); await w(200);
+      const cp = calls('createFrontPoll').pop();
+      T('crea encuesta', !!cp && cp[1] === '¿Cerveza o vino?' && cp[2].join() === 'Cerveza,Vino' && cp[3] === true && q('#polls li.is-active').dataset.poll === '20');
+      // Anuncio
+      q('[data-tab=anuncio]').click(); await w(150);
+      T('sin anuncio', q('#currentAnnounce').textContent.includes('No hay'));
+      const af = q('#announceForm').elements; af.body.value = 'Cerramos <b>a las 2</b>'; af.body.dispatchEvent(new Event('input'));
+      T('contador', q('#announceCount').textContent === '23/280');
+      [...af.tone].find((r) => r.value === 'warn').checked = true; af.hours.value = '6';
+      q('#announceForm').requestSubmit(); await w(200);
+      T('publica anuncio', calls('setAnnouncement').some((c) => c[2] === 'warn' && c[3] === 6) && q('#currentAnnounce').textContent.includes('Cerramos <b>a las 2</b>') && !!q('#currentAnnounce .announce-warn'));
+      q('#clearAnnounce').click(); await w(200);
+      T('quita anuncio', calls('clearAnnouncement').length === 1 && q('#currentAnnounce').textContent.includes('No hay'));
+      // Filtro
+      q('[data-tab=filtro]').click(); await w(150);
+      T('listas del filtro', q('#wordList').textContent.includes('palabro') && q('#domainList').textContent.includes('casino-spam.com'));
+      const tf = q('#termForm').elements; tf.term.value = 'no-es-web'; tf.kind.value = 'domain'; q('#termForm').requestSubmit(); await w(100);
+      T('web inválida', q('#termError').textContent.includes('web'));
+      tf.term.value = 'Gilipollas'; tf.kind.value = 'word'; q('#termForm').requestSubmit(); await w(150);
+      T('añade palabra', q('#wordList').textContent.includes('gilipollas') && tf.term.value === '');
+      q('#wordList [data-term="gilipollas"]').click(); await w(30); q('#confirmOk').click(); await w(150);
+      T('quita palabra', !q('#wordList').textContent.includes('gilipollas'));
+      // Teclado en las pestañas
+      q('[data-tab=filtro]').focus(); q('.admin-tabs').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await w(100);
+      T('flechas en pestañas', q('[data-tab=resumen]').getAttribute('aria-selected') === 'true' && document.activeElement.dataset.tab === 'resumen');
+    },
+    async adminBoss() {
+      await w(500);
+      q('[data-tab=usuarios]').click(); await w(150);
+      q('#users [data-user="u-luz"]').click(); await w(150);
+      T('admin cambia roles', !!q('#roleForm'));
+      q('#roleForm').elements.role.value = 'moderator'; q('#roleForm').requestSubmit(); await w(30);
+      T('confirma rol', q('#confirmDialog').open && q('#confirmTitle').textContent.includes('Moderación'));
+      q('#confirmOk').click(); await w(250);
+      T('rol cambiado', calls('setRole').some((c) => c[1] === 'u-luz' && c[2] === 'moderator') && q('#userDetail').textContent.includes('Moderación'));
+      q('#userDialog').close();
+    },
+    async adminHash() {
+      await w(500);
+      T('abre la pestaña del enlace', q('[data-tab=registro]').getAttribute('aria-selected') === 'true' && !q('[data-panel=registro]').hidden && qa('#log li').length === 3);
+    },
+    async announce() {
+      await w(450);
+      const a = q('.announce');
+      T('anuncio arriba', !!a && a.classList.contains('announce-party') && a.previousElementSibling === q('.topbar'));
+      T('anuncio escapado', a.textContent.includes('Hola <img src=x>') && !a.querySelector('img'));
+      a.querySelector('button').click();
+      T('cerrar anuncio', !q('.announce') && FP.storeGet('announce.closed', null) === 42);
+    },
+    async announceClosed() { await w(450); T('no vuelve si ya se cerró', !q('.announce')); },
+    async adminLinks() {
+      await w(450);
+      q('#accountBtn').click();
+      T('enlace al panel en la cuenta', !q('#adminLink').hidden);
+      q('#accountDialog').close();
     },
   });
   window.__run = async (name) => {

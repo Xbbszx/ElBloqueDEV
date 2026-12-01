@@ -52,7 +52,7 @@ export default async (request, context) => {
   try {
     if (url.pathname === '/sitemap.xml') return await sitemap(url.origin);
     if (url.pathname === '/robots.txt') {
-      return new Response(`User-agent: *\nAllow: /\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+      return new Response(`User-agent: *\nAllow: /\nDisallow: /admin.html\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     }
     const id = url.searchParams.get('hilo');
     if (!id || !UUID.test(id)) return context.next();

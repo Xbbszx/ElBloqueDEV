@@ -1,8 +1,8 @@
 // Ejecuta cada escenario de suite.js en un iframe, recargando la página entre ellos.
 const T1 = '00000000-0000-4000-8000-000000000000';
 const T5 = '00000000-0000-4000-8000-000000000005';
-const anon = () => { delete sessionStorage.mockAna; };
-const ana = () => { sessionStorage.mockAna = '1'; };
+const anon = () => { delete sessionStorage.mockAna; delete sessionStorage.mockUser; };
+const ana = () => { sessionStorage.mockAna = '1'; delete sessionStorage.mockUser; };
 
 const STEPS = [
   { name: 'main', url: 'index.html', setup: () => { sessionStorage.clear(); localStorage.clear(); } },
@@ -51,6 +51,17 @@ const STEPS = [
   { name: 'staffNoMfa', url: 'index.html', setup: anon },
   { name: 'modTools', url: 'index.html', setup: anon },
   { name: 'mobile', url: 'index.html', width: 360, setup: ana },
+  { name: 'adminGate', url: 'admin.html', setup: anon },
+  { name: 'adminGate', url: 'admin.html', setup: ana },
+  { name: 'adminGate', url: 'admin.html', setup: () => { sessionStorage.mockUser = 'jefa@x.test'; } },
+  { name: 'adminGate', url: 'admin.html', setup: () => { sessionStorage.mockUser = 'dos@x.test'; } },
+  { name: 'admin', url: 'admin.html', setup: () => { sessionStorage.mockUser = 'mod@x.test'; window.__calls = []; } },
+  { name: 'adminBoss', url: 'admin.html', setup: () => { sessionStorage.mockUser = 'boss@x.test'; } },
+  { name: 'adminHash', url: 'admin.html#registro', setup: () => { sessionStorage.mockUser = 'mod@x.test'; } },
+  { name: 'mobile', url: 'admin.html', width: 360, setup: () => { sessionStorage.mockUser = 'mod@x.test'; } },
+  { name: 'adminLinks', url: 'index.html', setup: () => { sessionStorage.mockUser = 'jefa@x.test'; } },
+  { name: 'announce', url: 'index.html', setup: () => { delete sessionStorage.mockUser; anon(); localStorage.clear(); sessionStorage.setItem('mock.announce', JSON.stringify({ id: 42, body: 'Hola <img src=x>', tone: 'party', ends_at: null })); } },
+  { name: 'announceClosed', url: 'tendencias.html' },
 ];
 
 const frame = document.getElementById('frame');

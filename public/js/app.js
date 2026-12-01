@@ -389,6 +389,7 @@
       $('#accountName').textContent = `${myName} (@${state.me.username})`;
       $('#profileLink').href = `perfil.html?u=${encodeURIComponent(state.me.username)}`;
       $('#reportsBtn').hidden = !isStaff();
+      $('#adminLink').hidden = !isStaffRole();
       renderSecurity();
     }
     const banned = signed && state.me.is_banned;

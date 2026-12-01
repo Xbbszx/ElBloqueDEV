@@ -17,7 +17,7 @@ if SITE.exists():
 shutil.copytree(ROOT / "public", SITE)
 
 # Backend falso en lugar de la capa real de Supabase.
-api = "\n".join((UI / n).read_text(encoding="utf-8") for n in ("mock-api.js", "mock-trends.js", "mock-extras.js", "mock-security.js"))
+api = "\n".join((UI / n).read_text(encoding="utf-8") for n in ("mock-api.js", "mock-trends.js", "mock-extras.js", "mock-security.js", "mock-admin.js"))
 (SITE / "js" / "api.js").write_text(api, encoding="utf-8")
 shutil.copy(UI / "suite.js", SITE / "js" / "suite.js")
 shutil.copy(UI / "runner.html", SITE / "runner.html")
@@ -26,7 +26,7 @@ shutil.copy(ROOT / "netlify" / "edge-functions" / "seo.js", SITE / "seo.js")
 
 toml = (ROOT / "netlify.toml").read_text(encoding="utf-8")
 csp = re.search(r'Content-Security-Policy = "([^"]+)"', toml).group(1).replace("; frame-ancestors 'none'", "")
-for page in ("index.html", "tendencias.html", "perfil.html"):
+for page in ("index.html", "tendencias.html", "perfil.html", "admin.html"):
     f = SITE / page
     t = f.read_text(encoding="utf-8")
     t = t.replace('<meta charset="utf-8">', f'<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{csp}">', 1)

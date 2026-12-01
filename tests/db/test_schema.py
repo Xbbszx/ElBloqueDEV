@@ -579,6 +579,112 @@ ok("exporta mensajes", len(ex["threads"]) >= 2 and len(ex["replies"]) >= 3, (len
 ok("exporta denuncias enviadas", len(RS[0].q("select public.export_my_data()")[0][0]["reports_sent"]) == 3)
 ok("anon no exporta", "permission denied" in (anon.err("select public.export_my_data()") or ""))
 
+# Panel del equipo
+# El PostgreSQL de prueba no trae la base de husos horarios; Supabase sí.
+db.execute((SUPA / "010_admin.sql").read_text(encoding="utf-8").replace("'Europe/Madrid'", "'UTC'"))
+for fn in ("admin_overview()", "admin_users()", "mod_log_list()", "report_history()", "admin_polls()"):
+    ok("usuario fuera del panel " + fn, A2.err("select * from public." + fn) == "FORBIDDEN")
+    ok("anon fuera del panel " + fn, "permission denied" in (anon.err("select * from public." + fn) or ""))
+ok("ayudante cerrado require_admin", "permission denied" in (A.err("select public.require_admin()") or ""))
+ok("tabla cerrada announcements", "permission denied" in (A.err("select * from public.announcements") or ""))
+ok("mod sin código fuera del panel", M.err("select public.admin_overview()") == "MFA_REQUIRED")
+ov = M2.q("select public.admin_overview()")[0][0]
+n_members = db.execute("select count(*) from public.profiles").fetchone()[0]
+ok("resumen", ov["members"] == n_members and len(ov["days"]) == 14 and ov["days"][-1]["threads"] >= 1 and ov["active_7d"] >= 3 and ov["auto_hidden_7d"] == 2, {k: v for k, v in ov.items() if k != "days"})
+ok("resumen por días ordenado", ov["days"][0]["day"] < ov["days"][-1]["day"])
+ok("resumen sin correos", "@x.test" not in json.dumps(ov))
+# Usuarios
+us = M2.q("select username, role, is_banned, threads, reports_against, has_mfa from public.admin_users('SUSP')")
+ok("busca usuarios", [u[0] for u in us] == ["suspenso"], us)
+ok("denuncias recibidas", us and us[0][4] == 7, us)
+ok("busca con @", [u[0] for u in M2.q("select username from public.admin_users('@suspenso')")] == ["suspenso"])
+ok("filtro equipo", {u[0] for u in M2.q("select username from public.admin_users(null,'staff')")} == {"modera", "jefa"})
+ok("2FA en la lista", M2.q("select has_mfa from public.admin_users('modera')")[0][0] is True)
+M2.q("select public.ban_user(%s,true,7,'Spam')", (sus,))
+ok("filtro suspendidos", [u[0] for u in M2.q("select username from public.admin_users(null,'banned')")] == ["suspenso"])
+ok("filtro denunciados ordena", M2.q("select username from public.admin_users(null,'reported')")[0][0] == "suspenso")
+ok("filtro nuevos", "alice" not in [u[0] for u in M2.q("select username from public.admin_users(null,'new',100)")])
+ok("búsqueda con %", M2.q("select count(*) from public.admin_users('%%')")[0][0] == 0)
+ok("límite de usuarios", M2.q("select count(*) from public.admin_users(null,'all',100000)")[0][0] <= 100)
+fi = M2.q("select public.admin_user(%s)", (sus,))[0][0]
+ok("ficha", fi["username"] == "suspenso" and fi["is_banned"] and fi["ban_reason"] == "Spam" and len(fi["posts"]) >= 3 and len(fi["reports"]) == 7, {k: fi[k] for k in ("username", "is_banned", "ban_reason")})
+ok("ficha con ocultos", any(p["hidden"] for p in fi["posts"]))
+ok("ficha con historial", any(l["action"] == "user:ban" and l["actor"] == "modera" for l in fi["log"]) and any(l["actor"] == "Automático" for l in fi["log"]), fi["log"][:3])
+ok("ficha sin correo", "@x.test" not in json.dumps(fi))
+ok("ficha inexistente", M2.err("select public.admin_user(%s)", (uuid.uuid4(),)) == "NOT_FOUND")
+ok("usuario sin ficha", A2.err("select public.admin_user(%s)", (sus,)) == "FORBIDDEN")
+M2.q("select public.ban_user(%s,false)", (sus,))
+# Roles
+ok("mod no cambia roles", M2.err("select public.set_user_role(%s,'moderator')", (sus,)) == "FORBIDDEN")
+ok("admin sin 2FA no cambia roles", J.err("select public.set_user_role(%s,'moderator')", (sus,)) == "MFA_SETUP_REQUIRED")
+J2.q("select public.set_user_role(%s,'moderator')", (sus,))
+ok("nombra moderador", "suspenso" in [u[0] for u in M2.q("select username from public.admin_users(null,'staff')")])
+ok("rol inválido", J2.err("select public.set_user_role(%s,'dios')", (sus,)) == "INVALID")
+ok("no cambia su propio rol", J2.err("select public.set_user_role(%s,'user')", (admin_id,)) == "FORBIDDEN")
+ok("rol de inexistente", J2.err("select public.set_user_role(%s,'user')", (uuid.uuid4(),)) == "NOT_FOUND")
+J2.q("select public.set_user_role(%s,'user')", (sus,))
+ok("registro de roles", db.execute("select count(*) from public.mod_log where action='user:role' and target=%s", (sus,)).fetchone()[0] == 2)
+# Historial de denuncias y registro
+RS[3].q("select public.report_content('reply',%s,'spam')", (rok,))
+rid = M2.q("select id from public.list_reports() where content_id=%s", (rok,))[0][0]
+M2.q("select public.resolve_report(%s,'resolved')", (rid,))
+hist = M2.q("select status, resolver, author, excerpt from public.report_history()")
+ok("historial con quién resolvió", hist[0][0] == "resolved" and hist[0][1] == "modera" and hist[0][2] == "suspenso", hist[:2])
+ok("historial sin abiertas", all(h[0] != "open" for h in M2.q("select status from public.report_history(null,100)")))
+ok("historial filtrado", {h[0] for h in M2.q("select status from public.report_history('dismissed',100)")} == {"dismissed"})
+lg = M2.q("select actor, action, target_label, details from public.mod_log_list(null,100)")
+ok("registro legible", any(r[1] == "user:role" and r[0] == "jefa" and r[2] == "@suspenso" for r in lg)
+   and any(r[1] == "thread:auto_hide" and r[0] is None and r[2] == "Hilo denunciable" for r in lg)
+   and any(r[1] == "report:resolved" and r[2] == "palabrofeos y notcasino-spam.com.es pasan" for r in lg), lg[:4])
+ok("registro filtrado", {r[0].split(":")[0] for r in M2.q("select action from public.mod_log_list('user',100)")} == {"user"})
+ok("filtro de registro seguro", M2.err("select * from public.mod_log_list('x%%')") == "INVALID")
+# Mover hilos
+M2.q("select public.move_thread(%s,'motor')", (ti,))
+ok("mueve de mesa", anon.q("select category_id from public.list_threads(p_thread=>%s)", (ti,))[0][0] == "motor")
+ok("registro de mover", db.execute("select details from public.mod_log where action='thread:move' order by id desc limit 1").fetchone()[0] == "barra → motor")
+ok("mesa inexistente", M2.err("select public.move_thread(%s,'nope')", (ti,)) == "INVALID")
+ok("hilo inexistente", M2.err("select public.move_thread(%s,'barra')", (uuid.uuid4(),)) == "NOT_FOUND")
+ok("usuario no mueve", A2.err("select public.move_thread(%s,'barra')", (ti,)) == "FORBIDDEN")
+# Encuesta de portada
+CP = "select public.create_front_poll(%s,%s)"
+ok("pregunta corta", M2.err(CP, ("ab", ["a", "b"])) == "INVALID_POLL")
+ok("una opción", M2.err(CP, ("¿Pregunta valida?", ["a"])) == "INVALID_POLL")
+ok("siete opciones", M2.err(CP, ("¿Pregunta valida?", list("abcdefg"))) == "INVALID_POLL")
+ok("opción vacía", M2.err(CP, ("¿Pregunta valida?", ["a", "  "])) == "INVALID_POLL")
+ok("usuario no crea encuestas", A2.err(CP, ("¿Pregunta valida?", ["a", "b"])) == "FORBIDDEN")
+pid = M2.q(CP, ("  ¿Mejor bocadillo?  ", [" Calamares", "Tortilla", "Lomo"]))[0][0]
+ap = anon.q("select public.get_active_poll()")[0][0]
+ok("encuesta nueva en portada", ap["question"] == "¿Mejor bocadillo?" and [o["label"] for o in ap["options"]] == ["Calamares", "Tortilla", "Lomo"], ap)
+pols = M2.q("select public.admin_polls()")[0][0]
+old = next(p for p in pols if p["question"].startswith("¿La tortilla"))
+ok("lista de encuestas", pols[0]["id"] == pid and pols[0]["active"] and not old["active"] and sum(o["votes"] for o in old["options"]) >= 1, [p["question"] for p in pols])
+ok("solo de portada", all(p["question"] != "Pregunta en el cuerpo" for p in pols))
+M2.q("select public.set_active_poll(%s)", (old["id"],))
+ok("reactiva la anterior", anon.q("select public.get_active_poll()")[0][0]["question"].startswith("¿La tortilla"))
+tp_id = db.execute("select id from public.polls where thread_id is not null limit 1").fetchone()[0]
+ok("no activa encuesta de hilo", M2.err("select public.set_active_poll(%s)", (tp_id,)) == "NOT_FOUND")
+M2.q("select public.set_active_poll(null)")
+ok("sin encuesta de portada", anon.q("select public.get_active_poll()")[0][0] is None)
+M2.q("select public.set_active_poll(%s)", (old["id"],))
+# Anuncio
+ok("sin anuncio", anon.q("select public.active_announcement()")[0][0] is None)
+SA = "select public.set_announcement(%s,%s,%s)"
+ok("anuncio corto", M2.err(SA, ("ab", "info", None)) == "INVALID")
+ok("anuncio largo", M2.err(SA, ("x" * 281, "info", None)) == "INVALID")
+ok("tono inválido", M2.err(SA, ("Hola a todos", "rojo", None)) == "INVALID")
+ok("horas inválidas", M2.err(SA, ("Hola a todos", "info", 0)) == "INVALID")
+ok("usuario no anuncia", A2.err(SA, ("Hola a todos", "info", None)) == "FORBIDDEN")
+M2.q(SA, ("  Mantenimiento <b>esta</b> noche  ", "warn", 2))
+an = anon.q("select public.active_announcement()")[0][0]
+ok("anuncio público", an["body"] == "Mantenimiento <b>esta</b> noche" and an["tone"] == "warn" and an["ends_at"] is not None, an)
+M2.q(SA, ("Bienvenida a los nuevos", "party", None))
+ok("un solo anuncio activo", db.execute("select count(*) from public.announcements where active").fetchone()[0] == 1 and anon.q("select public.active_announcement()")[0][0]["body"] == "Bienvenida a los nuevos")
+db.execute("update public.announcements set ends_at = now() - interval '1 minute' where active")
+ok("anuncio caducado", anon.q("select public.active_announcement()")[0][0] is None)
+M2.q(SA, ("Otro aviso", "info", None))
+M2.q("select public.clear_announcement()")
+ok("quitar anuncio", anon.q("select public.active_announcement()")[0][0] is None)
+
 # Borrado de cuenta
 A.q("select public.delete_my_post('thread',%s)", (t1,))
 ok("borrar propio limpia texto", db.execute("select title, hidden from public.threads where id=%s", (t1,)).fetchone() == ("[eliminado]", True))
