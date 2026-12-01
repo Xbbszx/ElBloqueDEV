@@ -685,6 +685,92 @@ M2.q(SA, ("Otro aviso", "info", None))
 M2.q("select public.clear_announcement()")
 ok("quitar anuncio", anon.q("select public.active_announcement()")[0][0] is None)
 
+# Convivencia
+db.execute((SUPA / "011_convivencia.sql").read_text(encoding="utf-8"))
+for t_ in ("user_blocks", "thread_follows"):
+    ok("tabla cerrada " + t_, "permission denied" in (A.err(f"select * from public.{t_}") or ""))
+for fn in ("has_blocked(null,null)", "skip_blocked_notification()", "check_reply_block()", "notify_thread_followers()"):
+    ok("ayudante cerrado " + fn.split("(")[0], "permission denied" in (A.err("select public." + fn) or ""))
+ok("anon no bloquea", "permission denied" in (anon.err("select public.set_user_block('alice','mute')") or ""))
+# Avisos: cada cual lee solo los suyos y no puede escribir
+ok("no escribe avisos", "permission denied" in (A.err("update public.notifications set read_at = now()") or ""))
+ok("no crea avisos", "permission denied" in (A.err("insert into public.notifications (user_id, kind, thread_id) values (%s,'reply',%s)", (alice, ti)) or ""))
+ok("anon no lee avisos", "permission denied" in (anon.err("select * from public.notifications") or ""))
+# Silenciar
+blk = signup("bloqueado"); BK = As("authenticated", blk)
+db.execute("update public.profiles set created_at = now() - interval '5 days' where id=%s", (blk,))
+SB = "select public.set_user_block(%s,%s)"
+ok("tipo inválido", A.err(SB, ("bloqueado", "odiar")) == "INVALID")
+ok("no se silencia a sí", A.err(SB, ("alice", "mute")) == "INVALID")
+ok("silenciar inexistente", A.err(SB, ("nadie_x", "mute")) == "NOT_FOUND")
+ok("silencia", A.q(SB, ("BLOQUEADO", "mute"))[0][0] == "mute")
+db.execute("update public.threads set created_at = created_at - interval '2 hours' where author_id=%s", (alice,))
+ta2 = A.q("select public.create_thread('barra','Hilo de alice para bloqueos','cuerpo de prueba bloqueos')")[0][0]
+n0 = len(nots(A))
+BK.q("select public.create_reply(%s,'hola @alice')", (ta2,))
+BK.q("select public.vote_thread(%s,1)", (ta2,))
+ok("silenciado no avisa", len(nots(A)) == n0, kinds(A, ta2))
+ok("silenciado sí puede responder", BK.err("select public.create_reply(%s,'otra respuesta mia')", (ta2,)) is None)
+ok("silenciado puede seguirte", BK.err("select public.follow_user('alice', true)") is None)
+ok("mis silenciados", A.q("select username, kind from public.my_blocks()") == [("bloqueado", "mute")])
+# Bloquear
+ok("bloquea", A.q(SB, ("bloqueado", "block"))[0][0] == "block")
+ok("bloquear corta seguimiento", db.execute("select count(*) from public.follows where follower_id=%s and followed_id=%s", (blk, alice)).fetchone()[0] == 0)
+ok("bloqueado no responde", BK.err("select public.create_reply(%s,'no deberia')", (ta2,)) == "BLOCKED")
+ok("bloqueado no sigue", BK.err("select public.follow_user('alice', true)") == "BLOCKED")
+ok("no sigues a quien bloqueas", A.err("select public.follow_user('bloqueado', true)") == "BLOCKED")
+ra2 = A.q("select public.create_reply(%s,'respuesta de alice')", (ti,))[0][0]
+ok("bloqueado no cita", BK.err("select public.create_reply(%s,'te cito',%s)", (ti, ra2)) == "BLOCKED")
+ok("bloqueado responde en otros hilos", BK.err("select public.create_reply(%s,'en hilo ajeno')", (ti,)) is None)
+db.execute("insert into public.notifications (user_id, actor_id, kind, thread_id) values (%s,%s,'mention',%s)", (alice, blk, ta2))
+ok("avisos antiguos ocultos", all(n[1] != "bloqueado" for n in nots(A)))
+ok("contador sin ocultos", A.q("select public.unread_notifications()")[0][0] == len([n for n in nots(A) if not n[4]]))
+ok("quitar bloqueo", A.q(SB, ("bloqueado", "none"))[0][0] is None and A.q("select * from public.my_blocks()") == [])
+ok("ya puede responder", BK.err("select public.create_reply(%s,'ya puedo')", (ta2,)) is None)
+own = A.q("select user_id from public.notifications")
+ok("lee solo sus avisos", len(own) > 0 and all(r[0] == alice for r in own) and db.execute("select count(distinct user_id) from public.notifications").fetchone()[0] > 1, len(own))
+# Seguir hilos
+TF = "select public.toggle_thread_follow(%s)"
+ok("anon no sigue hilos", "permission denied" in (anon.err(TF, (ta2,)) or ""))
+ok("sigue hilo", M2.q(TF, (ta2,))[0][0] is True)
+ok("sigue inexistente", M2.err(TF, (uuid.uuid4(),)) == "NOT_FOUND")
+ok("mis hilos seguidos", M2.q("select * from public.my_thread_follows()") == [(ta2,)])
+J2.q(TF, (ta2,))
+A.q(TF, (ta2,))
+r_bk = BK.q("select public.create_reply(%s,'novedad en el hilo')", (ta2,))[0][0]
+th_n = lambda who: [n for n in who.q("select kind, reply_id, is_read from public.list_notifications()") if n[0] == "thread"]
+ok("aviso a quien sigue", len(th_n(M2)) == 1 and th_n(M2)[0][1] == r_bk, th_n(M2))
+ok("autor del hilo no duplica", kinds(A, ta2).count("thread") == 0 and "reply" in kinds(A, ta2), kinds(A, ta2))
+BK.q("select public.create_reply(%s,'otra novedad')", (ta2,))
+ok("un aviso sin leer por hilo", len(th_n(M2)) == 1)
+M2.q("select public.mark_notifications_read()")
+BK.q("select public.create_reply(%s,'tercera novedad')", (ta2,))
+ok("tras leer, aviso nuevo", len([n for n in th_n(M2) if not n[2]]) == 1)
+J2.q("select public.mark_notifications_read()")
+before_j = len(th_n(J2))
+BK.q("select public.create_reply(%s,'oye @jefa mira')", (ta2,))
+ok("mención no duplica con seguir hilo", len(th_n(J2)) == before_j and "mention" in [n[0] for n in nots(J) if n[2] == ta2])
+M2.q("select public.mark_notifications_read()")
+M2.q(SB, ("bloqueado", "mute"))
+BK.q("select public.create_reply(%s,'silenciada para modera')", (ta2,))
+ok("silenciado no avisa al seguir hilo", len([n for n in th_n(M2) if not n[2]]) == 0)
+ok("deja de seguir", M2.q(TF, (ta2,))[0][0] is False and M2.q("select * from public.my_thread_follows()") == [])
+# Buscador
+SD = "select public.search_directory(%s)"
+ok("busca vacío", anon.q(SD, ("a",))[0][0] == {"users": [], "tags": []})
+d = anon.q(SD, ("ALIC",))[0][0]
+ok("busca personas", [u["username"] for u in d["users"]][:1] == ["alice"] and "@x.test" not in json.dumps(d), d)
+ok("busca por nombre visible", "alice" in [u["username"] for u in anon.q(SD, ("garcía",))[0][0]["users"]])
+ok("busca con %", anon.q(SD, ("%%",))[0][0]["users"] == [])
+M2.q("select public.create_thread('cocina','Receta de #Paella','con #paellera grande')")
+d = anon.q(SD, ("#paell",))[0][0]
+ok("busca etiquetas", [t["tag"] for t in d["tags"]] == ["paella", "paellera"], d["tags"])
+ok("etiqueta con acento", [t["tag"] for t in anon.q(SD, ("PÁELLA",))[0][0]["tags"]] == ["paella"])
+ok("etiqueta maliciosa", anon.q(SD, ("#.*",))[0][0]["tags"] == [])
+M2.q("select public.ban_user(%s,true,1,'x')", (blk,))
+ok("suspendidos fuera del buscador", anon.q(SD, ("bloquead",))[0][0]["users"] == [])
+M2.q("select public.ban_user(%s,false)", (blk,))
+
 # Borrado de cuenta
 A.q("select public.delete_my_post('thread',%s)", (t1,))
 ok("borrar propio limpia texto", db.execute("select title, hidden from public.threads where id=%s", (t1,)).fetchone() == ("[eliminado]", True))

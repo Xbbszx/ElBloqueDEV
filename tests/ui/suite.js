@@ -639,7 +639,7 @@
     async security() {
       await w(450);
       q('#accountBtn').click(); const acc = q('#accountDialog');
-      T('ajustes abiertos', acc.open && qa('#accountDialog details.account-section').length === 5);
+      T('ajustes abiertos', acc.open && qa('#accountDialog details.account-section').length === 6);
       T('2FA desactivada', q('#mfaState').textContent === 'Desactivada' && !q('#mfaStart').hidden && q('#mfaOff').hidden);
       T('sin avisos de equipo ni suspensión', q('#staffMfaNotice').hidden && q('#banNotice').hidden);
       q('#mfaSection').open = true;
@@ -892,6 +892,55 @@
       T('enlace al panel en la cuenta', !q('#adminLink').hidden);
       q('#accountDialog').close();
     },
+  });
+  Object.assign(S, {
+    async community3() {
+      await w(500);
+      T('oculta hilos de silenciados', !q('.thread[data-id$="000000000004"]') && qa('.thread').length === 19, qa('.thread').length);
+      const S5 = '.thread[data-id$="000000000005"]';
+      q(`${S5} .thread-title`).click(); await w(200);
+      const mr = q(`${S5} .muted-reply`);
+      T('respuesta plegada', !!mr && mr.textContent.includes('silenciado') && !q(`${S5} .replies`).textContent.includes('Hola desde Luz'));
+      mr.querySelector('[data-act=show-muted]').click(); await w(60);
+      T('mostrar respuesta', !q(`${S5} .muted-reply`) && q(`${S5} .replies`).textContent.includes('Hola desde Luz'));
+      q(`${S5} [data-act=follow-thread]`).click(); await w(120);
+      T('sigue hilo', q(`${S5} [data-act=follow-thread]`).textContent === 'Dejar de seguir' && toast().includes('avisaremos'), toast());
+      q(`${S5} [data-act=follow-thread]`).click(); await w(120);
+      T('deja de seguir hilo', q(`${S5} [data-act=follow-thread]`).textContent === 'Seguir hilo');
+      q('#accountBtn').click(); q('#blocksSection').open = true;
+      T('lista de silenciados', q('#blockList').textContent.includes('@Luz') && q('#blockList').textContent.includes('Silenciada'));
+      q('#blockList [data-unblock="Luz"]').click(); await w(200);
+      T('quitar silencio', q('#blockList').textContent.includes('No has') && !!q('.thread[data-id$="000000000004"]'));
+      q('#accountDialog').close();
+      await setSearch('pe');
+      const ex = q('#searchExtras');
+      T('personas en la búsqueda', !ex.hidden && !!ex.querySelector('a[href="perfil.html?u=Pepe"]') && !ex.querySelector('.dir-people b b') && ex.textContent.includes('José <b>Pérez</b>'));
+      T('etiquetas en la búsqueda', !!ex.querySelector('a[href="tendencias.html?tag=pepino"]') && ex.textContent.includes('3 hilos'));
+      await setSearch(''); T('sin búsqueda se oculta', ex.hidden);
+      await setSearch('zzz'); T('sin coincidencias se oculta', ex.hidden);
+      await setSearch('');
+      const badge = () => q('.bell .bell-count');
+      T('contador inicial', badge().textContent === '2', badge().textContent);
+      API.__notifs.push({ id: 'n3', kind: 'thread', actor: 'Luz', thread_id: '00000000-0000-4000-8000-000000000005', reply_id: null, thread_title: 'Hilo 6', excerpt: 'nuevo', is_read: false, created_at: new Date().toISOString() });
+      window.__notifCb(); await w(120);
+      T('aviso en tiempo real', badge().textContent === '3', badge().textContent);
+      q('.bell').click(); await w(120);
+      T('texto de hilo seguido', q('.notif-panel').textContent.includes('ha respondido en un hilo que sigues'));
+      q('.bell').click();
+    },
+    async profileBlock() {
+      await w(500);
+      T('menú de más opciones', !!q('[data-profile-more]'));
+      q('[data-profile-more]').click(); T('abre menú', !q('.profile-menu').hidden);
+      document.body.click(); T('cierra menú fuera', q('.profile-menu').hidden);
+      q('[data-profile-more]').click(); q('[data-block=mute]').click(); await w(150);
+      T('silenciado', q('.block-note')?.textContent.includes('silenciado') && toast().includes('silenciado') && !!q('[data-follow-profile]'), toast());
+      q('[data-profile-more]').click(); q('[data-block=block]').click(); await w(150);
+      T('bloqueado', q('.block-note')?.textContent.includes('bloqueado') && !q('[data-follow-profile]'));
+      q('[data-profile-more]').click(); q('[data-block=none]').click(); await w(150);
+      T('desbloqueado', !q('.block-note') && !!q('[data-follow-profile]') && toast().includes('Vuelves'));
+    },
+    async profileBlockAnon() { await w(450); T('sin menú anónimo', !q('[data-profile-more]')); },
   });
   window.__run = async (name) => {
     ok = 0; fail.length = 0;

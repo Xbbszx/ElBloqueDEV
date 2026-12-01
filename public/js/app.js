@@ -48,6 +48,7 @@
     INVALID_POLL: 'La encuesta necesita de 2 a 4 opciones, de hasta 60 caracteres.',
     MFA_REQUIRED: 'Falta tu código de verificación en dos pasos. Pulsa «Entrar» y escríbelo.',
     MFA_SETUP_REQUIRED: 'Para moderar tienes que activar la verificación en dos pasos en «Mi cuenta».',
+    BLOCKED: 'No puedes hacer eso: hay un bloqueo entre esta cuenta y la tuya.',
     BLOCKED_TERM: 'Tu mensaje lleva una palabra o una web que no se permiten en Foropayos.',
     'Invalid TOTP code entered': 'Ese código no vale. Mira la app y escribe el que sale ahora.',
     'A user with this email address has already been registered': 'Ese correo ya lo usa otra cuenta.',
@@ -79,7 +80,7 @@
     open: new Set(), replies: {}, requestId: 0, reportTarget: null,
     feed: 'all', saved: new Set(), polls: {},
     extras: {}, pendingImg: {}, replySort: {}, seen: FP.storeGet('seen', {}), editing: null,
-    quoting: {}, mfaPending: false, flash: location.hash.startsWith('#r-') ? location.hash.slice(3) : null, flashed: false,
+    quoting: {}, mfaPending: false, blocks: new Map(), blockList: [], showMuted: new Set(), threadFollows: new Set(), flash: location.hash.startsWith('#r-') ? location.hash.slice(3) : null, flashed: false,
   };
 
   /* ---------- Utilidades ---------- */
@@ -167,6 +168,9 @@
   const editedTag = (x) => (x.edited_at ? '<span class="edited">editado</span>' : '');
 
   function replyHTML(rep, t) {
+    if (state.blocks.has(rep.author) && !state.showMuted.has(rep.id)) {
+      return `<div class="reply muted-reply" id="r-${esc(rep.id)}" data-reply-id="${esc(rep.id)}"><p>Respuesta de una cuenta que has ${state.blocks.get(rep.author) === 'block' ? 'bloqueado' : 'silenciado'}. <button type="button" class="link-btn" data-act="show-muted">Mostrar</button></p></div>`;
+    }
     const actions = [];
     if (rep.is_mine && !rep.hidden && (!t.locked || isStaff())) actions.push(act('edit-reply', 'Editar'));
     if (state.me && !rep.hidden && (!t.locked || isStaff())) actions.push(act('quote-reply', 'Citar'));
@@ -228,6 +232,7 @@
     const cat = catById[t.category_id] || CATEGORIES[7];
     const isOpen = state.open.has(t.id);
     const actions = [];
+    if (state.me && !t.is_mine && !t.hidden) actions.push(act('follow-thread', state.threadFollows.has(t.id) ? 'Dejar de seguir' : 'Seguir hilo'));
     if (state.me && !t.is_mine) actions.push(act('report-thread', 'Denunciar'));
     if (t.is_mine && !t.hidden && (!t.locked || isStaff())) actions.push(act('edit-thread', 'Editar'));
     if (t.is_mine && !t.hidden) actions.push(act('delete-thread', 'Eliminar'));
@@ -289,8 +294,10 @@
       const filtered = state.q || state.cat;
       feed.innerHTML = `<div class="empty"><b>${filtered ? 'Aquí no hay ni el camarero.' : 'Sé la primera persona en hablar.'}</b><p>${filtered ? 'Ningún hilo coincide. Prueba con otra búsqueda o abre tú el debate.' : 'La mesa está puesta y todavía no hay ningún hilo.'}</p><button class="btn btn-primary" type="button" data-open-composer>Abrir un hilo</button></div>`;
     } else {
-      feed.innerHTML = state.threads.map(threadHTML).join('');
+      // Los hilos de cuentas silenciadas no salen en la lista (sí si se abren por enlace).
+      feed.innerHTML = state.threads.filter((t) => state.single === t.id || !state.blocks.has(t.author)).map(threadHTML).join('');
     }
+    if (state.single || state.feed !== 'all' || !state.q.trim()) $('#searchExtras').hidden = true;
     $('#more').hidden = !state.hasMore;
     $('#singleBar').hidden = !state.single;
     $('#savedBar').hidden = state.feed !== 'saved' || !!state.single;
@@ -509,6 +516,36 @@
     else renderFollow([]);
   }
 
+  async function refreshBlocks() {
+    if (!state.me) { state.blocks = new Map(); state.blockList = []; state.threadFollows = new Set(); return; }
+    const [blocks, follows] = await Promise.all([API.myBlocks().catch(() => []), API.myThreadFollows().catch(() => [])]);
+    state.blockList = blocks;
+    state.blocks = new Map(blocks.map((b) => [b.username, b.kind]));
+    state.threadFollows = new Set(follows);
+  }
+
+  function renderBlocks() {
+    $('#blockList').innerHTML = state.blockList.length ? state.blockList.map((b) => `<li>
+        ${avatar(b.username, b.avatar_path)}
+        <span class="block-who"><b>${esc(b.display_name || b.username)}</b> <span class="handle">@${esc(b.username)}</span>
+          <span class="tag" style="--c:var(${b.kind === 'block' ? '--tomato' : '--sky'})">${b.kind === 'block' ? 'Bloqueada' : 'Silenciada'}</span></span>
+        <button class="btn btn-ghost btn-sm" type="button" data-unblock="${esc(b.username)}">Quitar</button>
+      </li>`).join('') : '<li class="no-replies">No has silenciado ni bloqueado a nadie.</li>';
+  }
+  $('#blockList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unblock]');
+    if (!b) return;
+    busy(b, async () => {
+      try {
+        await API.setBlock(b.dataset.unblock, 'none');
+        await refreshBlocks();
+        renderBlocks();
+        renderFeed();
+        toast(`Vuelves a ver a @${b.dataset.unblock}.`);
+      } catch (err) { toast(errorText(err)); }
+    });
+  });
+
   async function refreshSaved() {
     try { state.saved = new Set(state.me ? await API.myBookmarks() : []); } catch (e) { state.saved = new Set(); }
     $$('.thread').forEach((card) => {
@@ -674,6 +711,7 @@
   // Recarga todo lo que depende de quién eres (votos, guardados, herramientas de moderación).
   async function reloadUser() {
     await refreshMe();
+    await refreshBlocks();
     state.replies = {}; state.extras = {}; state.polls = {}; state.open.clear();
     loadThreads();
     refreshSide();
@@ -709,6 +747,7 @@
     $('#deleteAccount').disabled = true;
     $('#credError').textContent = '';
     renderSecurity();
+    renderBlocks();
     if (isStaffRole() && !state.me.has_mfa) $('#mfaSection').open = true;
     accountDlg.showModal();
   }
@@ -1000,6 +1039,20 @@
     if (action === 'cancel-quote') {
       delete state.quoting[id];
       rerenderCard(id, 'textarea');
+      return undefined;
+    }
+    if (action === 'show-muted') {
+      state.showMuted.add(replyId);
+      rerenderCard(id);
+      return undefined;
+    }
+    if (action === 'follow-thread') {
+      try {
+        const on = await API.toggleThreadFollow(id);
+        if (on) state.threadFollows.add(id); else state.threadFollows.delete(id);
+        toast(on ? 'Te avisaremos cuando alguien responda en este hilo.' : 'Ya no sigues este hilo.');
+        rerenderCard(id);
+      } catch (err) { toast(errorText(err)); }
       return undefined;
     }
     if (action === 'report-thread') return openReport('thread', id);
@@ -1449,11 +1502,29 @@
   $('#clearCat').addEventListener('click', () => setCat(state.cat, false));
   $('#backToAll').addEventListener('click', leaveSingle);
 
+  let dirRequest = 0;
+  async function loadDirectory(q) {
+    const box = $('#searchExtras');
+    const s = q.trim();
+    const req = ++dirRequest;
+    if (s.length < 2 || !API.configured) { box.hidden = true; box.innerHTML = ''; return; }
+    try {
+      const d = await API.searchDirectory(s);
+      if (req !== dirRequest) return;
+      const users = d.users.filter((u) => !state.blocks.has(u.username));
+      if (!users.length && !d.tags.length) { box.hidden = true; box.innerHTML = ''; return; }
+      box.innerHTML = `${users.length ? `<div class="dir-group"><h3>Personas</h3><ul class="dir-people">${users.map((u) => `<li><a href="perfil.html?u=${encodeURIComponent(u.username)}">${avatar(u.username, u.avatar_path)}<span><b>${esc(u.display_name || u.username)}</b><span class="handle">@${esc(u.username)}</span></span></a></li>`).join('')}</ul></div>` : ''}`
+        + `${d.tags.length ? `<div class="dir-group"><h3>Etiquetas</h3><div class="dir-tags">${d.tags.map((t) => `<a class="chip" href="tendencias.html?tag=${encodeURIComponent(t.tag)}">#${esc(t.tag)} <small>${plural(Number(t.threads), 'hilo', 'hilos')}</small></a>`).join('')}</div></div>` : ''}`;
+      box.hidden = !!state.single || state.feed !== 'all';
+    } catch (e) { box.hidden = true; }
+  }
+
   let searchTimer;
   $('#search').addEventListener('input', (e) => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       state.q = e.target.value;
+      loadDirectory(state.q);
       dropSingle();
       leaveFeedView();
       loadThreads();
@@ -1518,13 +1589,14 @@
         state.me = null;
         state.mfaPending = false;
         state.saved = new Set();
+        state.blocks = new Map(); state.blockList = []; state.threadFollows = new Set();
         renderUser();
         renderFeed();
         if (!first) { state.replies = {}; state.extras = {}; state.polls = {}; state.open.clear(); loadThreads(); refreshSide(); }
         return;
       }
       // Recarga lo que depende del usuario: sus votos y acciones disponibles.
-      refreshMe().then(() => {
+      refreshMe().then(refreshBlocks).then(() => {
         if (!first) { state.replies = {}; state.extras = {}; state.polls = {}; state.open.clear(); }
         loadThreads();
         refreshSide();

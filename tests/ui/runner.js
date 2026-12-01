@@ -62,6 +62,10 @@ const STEPS = [
   { name: 'adminLinks', url: 'index.html', setup: () => { sessionStorage.mockUser = 'jefa@x.test'; } },
   { name: 'announce', url: 'index.html', setup: () => { delete sessionStorage.mockUser; anon(); localStorage.clear(); sessionStorage.setItem('mock.announce', JSON.stringify({ id: 42, body: 'Hola <img src=x>', tone: 'party', ends_at: null })); } },
   { name: 'announceClosed', url: 'tendencias.html' },
+  { name: 'community3', url: 'index.html', setup: () => { ana(); localStorage.clear(); sessionStorage.setItem('mock.blocks', JSON.stringify({ Luz: 'mute' })); sessionStorage.removeItem('mock.tfollows'); } },
+  { name: 'profileBlock', url: 'perfil.html?u=Pepe', setup: () => { ana(); sessionStorage.removeItem('mock.blocks'); } },
+  { name: 'profileBlockAnon', url: 'perfil.html?u=Pepe', setup: anon },
+  { name: 'mobile', url: 'perfil.html?u=Pepe', width: 360, setup: ana },
 ];
 
 const frame = document.getElementById('frame');

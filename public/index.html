@@ -133,6 +133,7 @@
           </div>
         </div>
         <div class="chips" id="catChips" role="group" aria-label="Mesas"></div>
+        <section class="search-extras" id="searchExtras" aria-label="Personas y etiquetas" hidden></section>
         <div id="feed" class="threads"></div>
         <div class="more-wrap"><button class="btn btn-ghost" id="more" type="button" hidden>Cargar más hilos</button></div>
       </section>
@@ -320,6 +321,11 @@
       <summary>Sesiones abiertas</summary>
       <p>¿Has entrado desde un ordenador ajeno o has perdido el móvil? Cierra la sesión en todos los sitios a la vez.</p>
       <button class="btn btn-ghost" id="signOutAll" type="button">Cerrar sesión en todos los dispositivos</button>
+    </details>
+    <details class="account-section" id="blocksSection">
+      <summary>Cuentas silenciadas y bloqueadas</summary>
+      <p><b>Silenciar:</b> dejas de ver sus hilos y respuestas y no recibes sus avisos. No se entera. <b>Bloquear:</b> además, no puede seguirte, ni responder en tus hilos, ni citarte. Se hace desde su perfil.</p>
+      <ul class="block-list" id="blockList"></ul>
     </details>
     <details class="account-section">
       <summary>Tus datos</summary>

@@ -140,6 +140,22 @@ window.API = (() => {
       try { await removeMedia(path); return true; } catch (e) { console.warn('[Foropayos] No se pudo borrar la foto:', e); return false; }
     },
     blockedTerms: () => rpc('list_blocked_terms'),
+    setBlock: (username, kind) => rpc('set_user_block', { p_username: username, p_kind: kind }),
+    myBlocks: () => rpc('my_blocks'),
+    toggleThreadFollow: (id) => rpc('toggle_thread_follow', { p_thread: id }),
+    myThreadFollows: () => rpc('my_thread_follows'),
+    searchDirectory: (q) => rpc('search_directory', { p_q: q }),
+    // Avisa al instante cuando llega una notificación propia. Devuelve la función para dejar de escuchar.
+    subscribeNotifications(cb) {
+      let channel = null, stopped = false;
+      currentUserId().then((uid) => {
+        if (stopped) return;
+        channel = client.channel(`avisos-${uid}`)
+          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, () => cb())
+          .subscribe();
+      }).catch(() => { /* sin tiempo real: queda la consulta periódica */ });
+      return () => { stopped = true; if (channel) client.removeChannel(channel); };
+    },
     // Panel del equipo.
     adminOverview: () => rpc('admin_overview'),
     adminUsers: (q, filter, limit, offset) => rpc('admin_users', { p_q: q || null, p_filter: filter, p_limit: limit, p_offset: offset }),

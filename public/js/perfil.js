@@ -15,6 +15,7 @@
   };
   const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const ICON = {
+    dots: svg('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'),
     pin: svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>'),
     link: svg('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
     cal: svg('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),
@@ -31,7 +32,7 @@
   const $$ = (s) => [...document.querySelectorAll(s)];
   const state = {
     username: new URLSearchParams(location.search).get('u'),
-    profile: null, signed: false, kind: 'threads', posts: [], hasMore: false, requestId: 0,
+    profile: null, signed: false, block: null, kind: 'threads', posts: [], hasMore: false, requestId: 0,
   };
 
   let toastTimer;
@@ -91,8 +92,19 @@
         </div>
         ${p.is_me
           ? '<button class="btn btn-ghost follow-btn" type="button" data-profile-edit>Editar perfil</button>'
-          : `<button class="btn ${p.is_following ? 'btn-ghost' : 'btn-primary'} follow-btn" type="button" data-follow-profile aria-pressed="${!!p.is_following}">${p.is_following ? 'Siguiendo' : 'Seguir'}</button>`}
+          : `${state.block === 'block' ? '' : `<button class="btn ${p.is_following ? 'btn-ghost' : 'btn-primary'} follow-btn" type="button" data-follow-profile aria-pressed="${!!p.is_following}">${p.is_following ? 'Siguiendo' : 'Seguir'}</button>`}
+            ${state.signed ? `<div class="profile-more${state.block === 'block' ? ' alone' : ''}">
+              <button class="icon-btn" type="button" data-profile-more aria-haspopup="true" aria-expanded="false" aria-label="Más opciones">${ICON.dots}</button>
+              <div class="profile-menu" hidden>
+                ${state.block !== 'mute' ? `<button type="button" data-block="mute">Silenciar a @${esc(p.username)}</button>` : ''}
+                ${state.block !== 'block' ? `<button type="button" data-block="block">Bloquear a @${esc(p.username)}</button>` : ''}
+                ${state.block ? `<button type="button" data-block="none">${state.block === 'block' ? 'Desbloquear' : 'Dejar de silenciar'}</button>` : ''}
+              </div>
+            </div>` : ''}`}
       </div>
+      ${state.block ? `<p class="notice block-note">${state.block === 'block'
+        ? 'Has bloqueado a esta cuenta: no ves sus mensajes en el foro y no puede seguirte, ni responder en tus hilos, ni citarte.'
+        : 'Has silenciado a esta cuenta: no ves sus mensajes en el foro ni recibes sus avisos. No se entera.'}</p>` : ''}
       <p class="profile-meta">${ROLES[p.role] ? `<span class="tag" style="--c:var(--mustard)">${ROLES[p.role]}</span>` : ''}
         ${p.badges?.length ? p.badges.map((b) => `<span class="badge">${esc(BADGES[b] || b)}</span>`).join('') : ''}</p>
       <p class="profile-bio">${p.bio ? esc(p.bio) : (p.is_me ? 'Aún no has escrito tu biografía.' : 'Sin biografía todavía.')}</p>
@@ -164,6 +176,13 @@
       return;
     }
     if (!state.profile) { showMessage('Aquí no se ha sentado nadie.', 'Ese usuario no existe o ha eliminado su cuenta.'); return; }
+    state.block = null;
+    if (state.signed && !state.profile.is_me) {
+      try {
+        const name = state.profile.username.toLowerCase();
+        state.block = (await API.myBlocks()).find((b) => b.username.toLowerCase() === name)?.kind || null;
+      } catch (e) { /* sin estado de bloqueo */ }
+    }
     renderCard();
     $('#profilePosts').hidden = false;
     loadPosts();
@@ -251,7 +270,35 @@
     else if (t.closest('[data-photo-remove]')) savePhoto(null);
     else if (t.closest('[data-cover-remove]')) saveCover(null);
     else if (t.closest('[data-follow-profile]')) toggleFollow(t.closest('[data-follow-profile]'));
+    else if (t.closest('[data-profile-more]')) {
+      const b = t.closest('[data-profile-more]');
+      const menu = b.nextElementSibling;
+      menu.hidden = !menu.hidden;
+      b.setAttribute('aria-expanded', String(!menu.hidden));
+    } else if (t.closest('[data-block]')) setBlock(t.closest('[data-block]').dataset.block);
+    else {
+      const menu = $('.profile-menu');
+      if (menu && !menu.hidden && !t.closest('.profile-more')) { menu.hidden = true; $('[data-profile-more]').setAttribute('aria-expanded', 'false'); }
+    }
   });
+  document.addEventListener('keydown', (e) => {
+    const menu = $('.profile-menu');
+    if (e.key === 'Escape' && menu && !menu.hidden) { menu.hidden = true; $('[data-profile-more]').focus(); }
+  });
+
+  async function setBlock(kind) {
+    const p = state.profile;
+    const name = `@${p.username}`;
+    try {
+      await API.setBlock(p.username, kind);
+      state.block = kind === 'none' ? null : kind;
+      if (kind === 'block' && p.is_following) { p.is_following = false; p.followers = Math.max(0, (p.followers || 0) - 1); }
+      renderCard();
+      toast({ mute: `Has silenciado a ${name}.`, block: `Has bloqueado a ${name}.`, none: `Vuelves a ver a ${name}.` }[kind]);
+    } catch (e) {
+      toast(e.message === 'BANNED' ? 'Tu cuenta está suspendida.' : 'No se ha podido completar.');
+    }
+  }
 
   async function toggleFollow(btn) {
     if (!state.signed) { location.href = 'index.html?entrar=1'; return; }
@@ -267,7 +314,7 @@
       toast(next ? `Ahora sigues a ${name}.` : `Has dejado de seguir a ${name}.`);
     } catch (e) {
       btn.disabled = false;
-      toast(e.message === 'BANNED' ? 'Tu cuenta está suspendida.' : 'No se ha podido completar.');
+      toast(e.message === 'BANNED' ? 'Tu cuenta está suspendida.' : e.message === 'BLOCKED' ? 'No puedes seguir a esta cuenta.' : 'No se ha podido completar.');
     }
   }
 

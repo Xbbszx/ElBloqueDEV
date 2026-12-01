@@ -10,9 +10,10 @@
     mention: 'te ha mencionado en',
     vote: 'ha votado a favor de tu hilo',
     follow: 'ha empezado a seguirte',
+    thread: 'ha respondido en un hilo que sigues:',
   };
 
-  let bell = null, panel = null, timer = null;
+  let bell = null, panel = null, timer = null, unsubscribe = null;
 
   const targetUrl = (n) => n.kind === 'follow' ? `perfil.html?u=${encodeURIComponent(n.actor)}` : `index.html?hilo=${encodeURIComponent(n.thread_id)}${n.reply_id ? `#r-${encodeURIComponent(n.reply_id)}` : ''}`;
 
@@ -98,11 +99,19 @@
 
     refreshCount();
     timer = setInterval(refreshCount, POLL_MS);
+    // En tiempo real: el contador sube en cuanto llega el aviso, sin esperar a la consulta periódica.
+    if (API.subscribeNotifications) {
+      unsubscribe = API.subscribeNotifications(() => {
+        refreshCount();
+        if (panel && !panel.hidden) openPanel();
+      });
+    }
   }
 
   function unmount() {
     if (!bell) return;
     clearInterval(timer);
+    if (unsubscribe) { unsubscribe(); unsubscribe = null; }
     bell.remove();
     panel.remove();
     bell = panel = null;

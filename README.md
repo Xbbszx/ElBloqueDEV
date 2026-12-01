@@ -7,7 +7,7 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 ### 1. Supabase
 
 1. Crea un proyecto en [supabase.com](https://supabase.com), preferiblemente en una región de la UE.
-2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql`, `supabase/009_seguridad.sql` y por último `supabase/010_admin.sql`.
+2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql`, `supabase/009_seguridad.sql`, `supabase/010_admin.sql` y por último `supabase/011_convivencia.sql`.
 3. En **Authentication > Sign In / Providers > Email**, deja activado **Confirm email**.
 4. En **Authentication > Providers/Policies**, sube la longitud mínima de contraseña a 8 y activa la protección contra contraseñas filtradas si tu plan la incluye.
 5. En **Authentication > Multi-Factor**, deja activado **TOTP** (viene activado de serie). Sin él no funciona la verificación en dos pasos, que es obligatoria para moderar.
@@ -59,6 +59,15 @@ Lo que sigue también se puede hacer por SQL:
   delete from public.blocked_terms where term = 'palabra fea';
   ```
 - Historial de acciones: tabla `mod_log` (con detalles como el motivo de una suspensión o la foto retirada).
+
+## Convivencia
+
+- **Silenciar** (desde el perfil de alguien): dejas de ver sus hilos y respuestas (salen plegadas) y no recibes sus avisos. No se entera.
+- **Bloquear:** además, no puede seguirte, ni responder en tus hilos, ni citarte, y se corta el seguimiento en los dos sentidos.
+- La lista de cuentas silenciadas y bloqueadas está en «Mi cuenta», donde se pueden quitar.
+- **Seguir un hilo** («Seguir hilo» al abrirlo): avisa cuando alguien responde. Solo un aviso sin leer por hilo, para no llenar la campana.
+- **Avisos en tiempo real:** la campana se actualiza al instante. Para eso cada persona puede leer sus propias notificaciones (solo las suyas) mediante Supabase Realtime. Si el tiempo real falla, sigue la consulta de cada minuto.
+- **Buscador:** además de hilos, enseña personas y etiquetas que coinciden.
 
 ## Encuesta
 

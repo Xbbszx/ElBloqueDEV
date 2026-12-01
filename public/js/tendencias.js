@@ -8,7 +8,7 @@
   };
   const PAGE = 20;
   const state = {
-    signed: false, mode: 'trend', hours: 168,
+    signed: false, hidden: new Set(), mode: 'trend', hours: 168,
     tag: new URLSearchParams(location.search).get('tag'),
     posts: [], hasMore: false, requestId: 0,
   };
@@ -60,7 +60,7 @@
 
   function renderPosts(html) {
     $('#posts').innerHTML = html ?? (state.posts.length
-      ? state.posts.map(postHTML).join('')
+      ? state.posts.filter((p) => !state.hidden.has(p.author)).map(postHTML).join('')
       : `<div class="empty"><b>${state.tag ? 'Nadie ha usado esa etiqueta.' : 'Por aquí todo tranquilo.'}</b><p>${state.hours < 720 ? 'Prueba con un periodo más largo o' : 'Puedes ser'} ${state.hours < 720 ? 'abre' : 'la primera persona en abrir'} un hilo en la portada.</p></div>`);
     $('#more').hidden = !state.hasMore;
   }
@@ -193,7 +193,12 @@
     API.onAuth((event, session) => {
       const uid = session?.user?.id || null;
       state.signed = !!uid;
-      if (uid !== lastUser) { lastUser = uid; load(); }
+      if (uid !== lastUser) {
+        lastUser = uid;
+        state.hidden = new Set();
+        load();
+        if (uid) API.myBlocks().then((l) => { state.hidden = new Set(l.map((b) => b.username)); if (state.posts.length) renderPosts(); }).catch(() => {});
+      }
     });
     loadTopics();
     loadLeaders();
