@@ -25,7 +25,7 @@ shutil.copy(UI / "runner.js", SITE / "runner.js")
 shutil.copy(ROOT / "netlify" / "edge-functions" / "seo.js", SITE / "seo.js")
 
 toml = (ROOT / "netlify.toml").read_text(encoding="utf-8")
-csp = re.search(r'Content-Security-Policy = "([^"]+)"', toml).group(1).replace("; frame-ancestors 'none'", "")
+csp = re.search(r'Content-Security-Policy = "([^"]+)"', toml).group(1).replace("; frame-ancestors 'none'", "").replace("; upgrade-insecure-requests", "")
 for page in ("index.html", "tendencias.html", "perfil.html", "admin.html"):
     f = SITE / page
     t = f.read_text(encoding="utf-8")

@@ -7,9 +7,9 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 ### 1. Supabase
 
 1. Crea un proyecto en [supabase.com](https://supabase.com), preferiblemente en una región de la UE.
-2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql`, `supabase/009_seguridad.sql`, `supabase/010_admin.sql`, `supabase/011_convivencia.sql` y por último `supabase/012_operacion.sql`.
+2. En **SQL Editor**, pega y ejecuta todo `supabase/schema.sql` (una sola vez, con el proyecto vacío), después `supabase/002_tendencias.sql`, `supabase/003_comunidad.sql`, `supabase/004_mejoras.sql`, `supabase/005_social.sql`, `supabase/006_perfil.sql`, `supabase/007_fotos.sql`, `supabase/008_encuestas.sql`, `supabase/009_seguridad.sql`, `supabase/010_admin.sql`, `supabase/011_convivencia.sql`, `supabase/012_operacion.sql` y por último `supabase/013_limpieza.sql`.
 3. En **Authentication > Sign In / Providers > Email**, deja activado **Confirm email**.
-4. En **Authentication > Providers/Policies**, sube la longitud mínima de contraseña a 8 y activa la protección contra contraseñas filtradas si tu plan la incluye.
+4. En **Authentication**, busca **Minimum password length** y ponlo en **12** (la web ya lo exige al registrarse y al cambiar la contraseña). Activa la protección contra contraseñas filtradas si tu plan la incluye.
 5. En **Authentication > Multi-Factor**, deja activado **TOTP** (viene activado de serie). Sin él no funciona la verificación en dos pasos, que es obligatoria para moderar.
 6. En **Authentication > Sign In / Providers > Email**, activa **Secure email change** para que cambiar el correo exija confirmar en la dirección antigua y en la nueva.
 7. En **Project Settings > Auth > SMTP**, configura un proveedor de correo propio. El de serie solo admite unos pocos correos por hora y no sirve para producción.
@@ -29,7 +29,7 @@ Foro público: web estática en `public/` y backend en Supabase (`supabase/schem
 - [ ] Activa la verificación en dos pasos en **Mi cuenta**: sin ella no aparecen las herramientas de moderación.
 - [ ] Publica un primer hilo de bienvenida y fíjalo.
 - [ ] Prueba registro, confirmación por correo, recuperación de contraseña, publicar, denunciar y eliminar cuenta en el dominio real.
-- [ ] Activa las copias de seguridad automáticas (incluidas en los planes de pago de Supabase). Los proyectos gratuitos se pausan por inactividad.
+- [ ] Activa la copia de seguridad diaria en GitHub (sección «Copias de seguridad»). Los proyectos gratuitos de Supabase no tienen copias propias y se pausan por inactividad.
 - [ ] CAPTCHA (recomendado): crea un widget en Cloudflare Turnstile, activa **Authentication > Attack Protection** en Supabase con su clave secreta y pon la clave de sitio en `turnstileSiteKey` de `public/js/config.js`.
 - [ ] Si cambias de proyecto de Supabase, actualiza también la URL y la clave de `netlify/edge-functions/seo.js`.
 
@@ -95,7 +95,40 @@ El navegador no tiene permisos sobre las tablas: RLS está activo sin políticas
 
 Para añadir una función nueva, recuerda que Supabase la expone por defecto: revoca sus permisos y concede `execute` solo a quien corresponda, como al final del esquema.
 
-Si actualizas la librería de Supabase, cambia también su hash `integrity` en `public/index.html`.
+Si actualizas la librería de Supabase, cambia la versión y su hash `integrity` en las cuatro páginas (`index`, `tendencias`, `perfil` y `admin`).
+
+Las diez comprobaciones básicas y dónde están:
+
+1. **HTTPS en todas las páginas:** Netlify sirve todo por HTTPS; `netlify.toml` añade HSTS y `upgrade-insecure-requests`.
+2. **Ninguna clave escondida en el código:** solo está la clave `anon`, que es pública por diseño. `tests/check_secrets.py` hace fallar las pruebas de GitHub si aparece cualquier otra.
+3. **Contraseña larga y doble factor:** mínimo 12 caracteres para contraseñas nuevas, y el equipo no puede moderar sin la verificación en dos pasos. Activa también el doble factor en tus cuentas de Supabase, GitHub y Netlify.
+4. **Copia de seguridad automática:** diaria y cifrada, en GitHub (ver «Copias de seguridad»).
+5. **Todo actualizado:** Dependabot (`.github/dependabot.yml`) propone cada mes las actualizaciones de las herramientas; la librería de Supabase se actualiza a mano.
+6. **Formulario protegido contra bots:** Cloudflare Turnstile en registro, acceso y recuperación (ver «Antes de abrir al público»), más los límites por hora de la base de datos.
+7. **Límite de intentos al iniciar sesión:** Supabase limita los intentos por conexión (**Authentication > Rate Limits**) y la web hace esperar tras 5 fallos seguidos (30 s, 1 min, 2 min… hasta 15 min).
+8. **Que cada usuario solo vea sus datos:** RLS sin accesos directos. `supabase/auditoria.sql` lo comprueba: pégalo en el SQL Editor y no debe devolver ninguna fila.
+9. **Errores que no enseñen nada interno:** quien usa el foro ve un aviso genérico; el detalle llega al equipo en «Fallos» del panel.
+10. **Borrar lo que no uses:** `013_limpieza.sql` quita una función antigua que seguía abierta.
+
+## Copias de seguridad
+
+`.github/workflows/copia.yml` hace cada noche una copia de toda la base de datos (usuarios incluidos), la cifra con tu contraseña y la guarda 30 días en la pestaña **Actions** de GitHub. Las fotos (Storage) no entran en la copia.
+
+Para activarla, en GitHub: **Settings > Secrets and variables > Actions > New repository secret**, y crea dos:
+
+- `SUPABASE_DB_URL`: en Supabase, botón **Connect** (arriba) > **Session pooler** > copia la cadena `postgresql://…` y cambia `[YOUR-PASSWORD]` por la contraseña de la base de datos (si no la recuerdas, se cambia en **Project Settings > Database**).
+- `BACKUP_PASSPHRASE`: una contraseña larga (20 caracteres o más) solo para cifrar las copias. Guárdala en tu gestor de contraseñas: sin ella las copias no se pueden abrir.
+
+Después, en **Actions > Copia de seguridad > Run workflow**, lánzala una vez para comprobar que sale en verde. GitHub desactiva las tareas programadas de un repositorio público si pasan 60 días sin cambios: si te avisa, vuelve a activarla en **Actions**.
+
+Para recuperar una copia: descárgala desde **Actions** (aparece al final de cada ejecución), y en una terminal:
+
+```bash
+gpg -d foropayos-AAAA-MM-DD.tar.gz.gpg > copia.tar.gz
+tar -xzf copia.tar.gz
+```
+
+Dentro están `roles.sql`, `esquema.sql` y `datos.sql`, que se cargan en ese orden en un proyecto nuevo de Supabase siguiendo su guía de restauración («Migrating within Supabase»).
 
 ## Pruebas
 
@@ -128,7 +161,7 @@ También se puede pasar sin abrir el navegador, como hace GitHub:
 .venv\Scripts\python tests/ui/run_headless.py
 ```
 
-**En GitHub:** `.github/workflows/pruebas.yml` pasa las dos baterías cada vez que subes cambios. Si algo falla, GitHub te avisa por correo y el cambio aparece con una cruz roja en la pestaña **Actions**. Netlify publica aunque fallen, así que mira la cruz antes de dar nada por bueno.
+**En GitHub:** `.github/workflows/pruebas.yml` busca claves secretas y pasa las dos baterías cada vez que subes cambios. Si algo falla, GitHub te avisa por correo y el cambio aparece con una cruz roja en la pestaña **Actions**. Netlify publica aunque fallen, así que mira la cruz antes de dar nada por bueno.
 
 ## Desarrollo local
 

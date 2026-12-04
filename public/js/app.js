@@ -53,6 +53,23 @@
     'Invalid TOTP code entered': 'Ese código no vale. Mira la app y escribe el que sale ahora.',
     'A user with this email address has already been registered': 'Ese correo ya lo usa otra cuenta.',
   };
+  // Contraseñas nuevas largas: una frase de varias palabras es más fácil de recordar y más difícil de adivinar.
+  const MIN_PASSWORD = 12;
+  const PASSWORD_HINT = 'La contraseña debe tener al menos 12 caracteres. Una frase de varias palabras sirve.';
+  // Tras 5 fallos seguidos al entrar, espera creciente (30 s, 1 min, 2 min… hasta 15 min).
+  // Supabase además limita los intentos por conexión; esto evita machacar el botón desde aquí.
+  function loginFailed() {
+    const s = FP.storeGet('loginFails', { n: 0, until: 0 });
+    s.n += 1;
+    if (s.n >= 5) s.until = Date.now() + Math.min(30000 * 2 ** (s.n - 5), 15 * 60000);
+    FP.storeSet('loginFails', s);
+  }
+  function loginWait() {
+    const ms = FP.storeGet('loginFails', { until: 0 }).until - Date.now();
+    if (ms <= 0) return '';
+    const s = Math.ceil(ms / 1000);
+    return s < 60 ? `${s} segundos` : `${Math.ceil(s / 60)} minutos`;
+  }
   function errorText(e) {
     const msg = (e && e.message) || '';
     if (ERRORS[msg]) return ERRORS[msg];
@@ -67,11 +84,11 @@
     if (/totp|invalid.*code|challenge/i.test(msg)) return ERRORS['Invalid TOTP code entered'];
     if (/password/i.test(msg)) return 'Esa contraseña no es válida. Prueba con otra más larga y difícil de adivinar.';
     if (/email address|invalid format/i.test(msg)) return 'Ese correo no parece válido.';
-    if (/permission denied/i.test(msg)) return `El servidor no ha dado permiso para esto (${msg.slice(0, 100)}). Revisa que todos los SQL estén ejecutados.`;
-    if (/does not exist|could not find the function/i.test(msg)) return `Falta algo en la base de datos (${msg.slice(0, 100)}). Ejecuta el último SQL.`;
-    // Con el detalle, cualquier fallo nuevo se puede diagnosticar sin tener acceso a tu sesión.
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) return 'No hay conexión con el servidor. Revisa tu conexión e inténtalo de nuevo.';
+    // Nunca se enseña el detalle interno: llega al equipo en «Fallos» del panel.
     console.error('[Foropayos] Error sin traducir:', e);
-    return msg ? `Algo ha fallado (${msg.slice(0, 120)}). Inténtalo de nuevo.` : 'Algo ha fallado. Inténtalo de nuevo.';
+    window.FPMonitor?.server(msg, e?.stack);
+    return 'Algo ha fallado. Inténtalo de nuevo en un momento; si sigue pasando, avísanos.';
   }
 
   const state = {
@@ -656,7 +673,11 @@
     }
 
     if (mode !== 'newpass' && !/^\S+@\S+\.\S+$/.test(email)) return fail('Escribe un correo válido.');
-    if (mode !== 'reset' && password.length < (mode === 'login' ? 1 : 8)) return fail('La contraseña debe tener al menos 8 caracteres.');
+    if (mode !== 'reset' && password.length < (mode === 'login' ? 1 : MIN_PASSWORD)) return fail(PASSWORD_HINT);
+    if (mode === 'login') {
+      const wait = loginWait();
+      if (wait) return fail(`Demasiados intentos fallidos. Espera ${wait} o recupera tu contraseña.`);
+    }
     if (mode === 'signup') {
       if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) return fail(ERRORS.INVALID_USERNAME);
       if (!f.terms.checked) return fail('Necesitas aceptar las condiciones y confirmar tu edad.');
@@ -667,7 +688,13 @@
     busy($('#authSubmit'), async () => {
       try {
         if (mode === 'login') {
-          await API.signIn(email, password, captchaToken);
+          try {
+            await API.signIn(email, password, captchaToken);
+          } catch (err) {
+            if (err.message === 'Invalid login credentials') loginFailed();
+            throw err;
+          }
+          FP.storeSet('loginFails', null);
           const level = await API.mfaLevel().catch(() => null);
           if (level && level.nextLevel === 'aal2' && level.currentLevel !== 'aal2') {
             e.target.reset();
@@ -810,7 +837,7 @@
   $('#passForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const password = e.target.elements.password.value;
-    if (password.length < 8) { $('#credError').textContent = 'La contraseña debe tener al menos 8 caracteres.'; return; }
+    if (password.length < MIN_PASSWORD) { $('#credError').textContent = PASSWORD_HINT; return; }
     busy($('button', e.target), async () => {
       try {
         await API.updatePassword(password);

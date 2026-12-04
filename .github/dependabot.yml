@@ -1,0 +1,14 @@
+# Propone cada mes las actualizaciones de las herramientas de GitHub y de las pruebas.
+# Cada propuesta pasa las pruebas antes de que la aceptes.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: pip
+    directories:
+      - /tests/db
+      - /tests/ui
+    schedule:
+      interval: monthly

@@ -11,6 +11,17 @@ permissions:
   contents: read
 
 jobs:
+  claves:
+    name: Sin claves secretas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tests/check_secrets.py
+
   base-de-datos:
     name: Base de datos
     runs-on: ubuntu-latest

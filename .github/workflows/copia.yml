@@ -1,0 +1,58 @@
+# Copia de seguridad diaria de la base de datos de Supabase, cifrada con tu contraseña.
+# Se guarda 30 días en la pestaña Actions de GitHub. Cómo recuperarla: README, «Copias de seguridad».
+# Necesita dos secretos en Settings → Secrets and variables → Actions:
+#   SUPABASE_DB_URL     la cadena de conexión de Supabase (Connect → Session pooler), con tu contraseña
+#   BACKUP_PASSPHRASE   una contraseña larga (20+ caracteres) solo para cifrar las copias
+name: Copia de seguridad
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  copia:
+    name: Copia cifrada
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Comprobar los secretos
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::Faltan los secretos SUPABASE_DB_URL y BACKUP_PASSPHRASE (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          if [ ${#BACKUP_PASSPHRASE} -lt 20 ]; then
+            echo "::error::La contraseña de cifrado (BACKUP_PASSPHRASE) debe tener al menos 20 caracteres."
+            exit 1
+          fi
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Volcar la base de datos
+        run: |
+          mkdir copia
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f copia/roles.sql --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f copia/esquema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f copia/datos.sql --use-copy --data-only
+          ls -l copia
+      - name: Cifrar
+        run: |
+          name="foropayos-$(date -u +%Y-%m-%d)"
+          tar -czf copia.tar.gz copia
+          gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+            --passphrase-fd 3 -o "$name.tar.gz.gpg" copia.tar.gz 3<<<"$BACKUP_PASSPHRASE"
+          rm -rf copia copia.tar.gz
+          echo "NAME=$name" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.tar.gz.gpg
+          retention-days: 30
+          if-no-files-found: error

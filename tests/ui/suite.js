@@ -47,8 +47,9 @@
       T('reset avisa', toast().includes('enlace'), toast());
       q('#heroSignup').click(); T('hero registro', q('#authTitle').textContent === 'Crea tu cuenta' && auth.open);
       const sf = q('#authForm').elements; sf.username.value = 'Nueva_1'; sf.email.value = 'n@b.co'; sf.password.value = 'corta';
-      q('#authForm').requestSubmit(); await w(); T('contraseña corta', q('#authError').textContent.includes('8'));
-      sf.password.value = 'password1'; sf.terms.checked = true; q('#authForm').requestSubmit(); await w(200);
+      q('#authForm').requestSubmit(); await w(); T('contraseña corta', q('#authError').textContent.includes('12'));
+      sf.password.value = 'password123'; q('#authForm').requestSubmit(); await w(); T('11 caracteres no bastan', q('#authError').textContent.includes('12'));
+      sf.password.value = 'una frase larga'; sf.terms.checked = true; q('#authForm').requestSubmit(); await w(200);
       T('registro avisa correo', toast().includes('correo') && !auth.open, toast());
 
       // Anónimo pide cuenta
@@ -138,8 +139,12 @@
 
       // Cuenta
       q('#accountBtn').click(); const acc = q('#accountDialog'); T('abre cuenta', acc.open);
+      sessionStorage.removeItem('mock.errors');
       API.__fail('signOut'); q('#signOut').click(); await w(); API.__fail(null);
       T('error visible sobre diálogo', toastVisible() && toast().length > 0, toast());
+      T('error sin detalle interno', toast().startsWith('Algo ha fallado') && !toast().includes('boom'), toast());
+      await w(50);
+      T('el detalle va al equipo', JSON.parse(sessionStorage.getItem('mock.errors') || '[]').some((x) => x.message === 'Servidor · boom'));
       acc.querySelector('[data-close]').click(); T('cierra cuenta', !acc.open);
       q('#accountBtn').click(); q('#signOut').click(); await w(300); T('cierra sesión', !q('#loginBtn').hidden && !acc.open);
 
@@ -596,7 +601,9 @@
       API.upload = async () => { throw new Error('new row violates row-level security policy'); };
       T('motivo legible', await FP.upload(small).then(() => false, (e) => e.message === 'UPLOAD: El servidor ha rechazado la imagen: has subido muchas en la última hora o tu cuenta no puede subir.'));
       API.upload = async () => { throw new Error('Algo raro 123'); };
-      T('motivo desconocido visible', await FP.upload(small).then(() => false, (e) => e.message.includes('Algo raro 123')));
+      sessionStorage.removeItem('mock.errors');
+      T('motivo desconocido oculto', await FP.upload(small).then(() => false, (e) => e.message === 'UPLOAD: No se ha podido subir la imagen. Inténtalo de nuevo en un momento.'));
+      T('motivo desconocido al equipo', JSON.parse(sessionStorage.getItem('mock.errors') || '[]').some((x) => x.message === 'Servidor · Subida de imagen: Algo raro 123'));
       API.upload = realUp;
       const bad = new File([new Uint8Array(2e6)], 'rota.jpg', { type: 'image/jpeg' });
       T('imagen rota', await FP.prepareImage(bad).then(() => false, (e) => e.message === 'INVALID_IMAGE'));
@@ -658,8 +665,8 @@
       ef.elements.email.value = 'nuevo@x.test'; ef.requestSubmit(); await w(100);
       T('cambia correo', toast().includes('nuevo@x.test') && q('#credError').textContent === '' && __calls.some((c) => c[0] === 'updateEmail' && c[1] === 'nuevo@x.test'), toast());
       const pf = q('#passForm'); pf.elements.password.value = 'corta'; pf.requestSubmit(); await w(30);
-      T('contraseña corta', q('#credError').textContent.includes('8'));
-      pf.elements.password.value = 'larguisima1'; pf.requestSubmit(); await w(100);
+      T('contraseña corta', q('#credError').textContent.includes('12'));
+      pf.elements.password.value = 'larguisima-12'; pf.requestSubmit(); await w(100);
       T('cambia contraseña', toast().includes('cambiada') && pf.elements.password.value === '', toast());
       const realClick = HTMLAnchorElement.prototype.click; let dl = null;
       HTMLAnchorElement.prototype.click = function () { dl = { name: this.download, href: this.href }; };
@@ -909,6 +916,23 @@
       T('todos arreglados', calls('resolveClientError').some((c) => c[1] === null) && q('#errors').textContent.includes('Ningún fallo pendiente') && q('#errorCount').hidden && q('#resolveAll').hidden, toast());
       q('[data-eview=resolved]').click(); await w(150);
       T('arreglados', qa('#errors .error-item').length === 3 && !q('#errors [data-resolve]') && q('#errors').textContent.includes('arreglado ') && q('#resolveAll').hidden);
+    },
+    async loginLock() {
+      await w(350);
+      localStorage.removeItem('foropayos.loginFails');
+      q('#loginBtn').click(); await w(20);
+      const f = q('#authForm').elements;
+      for (let i = 0; i < 5; i++) {
+        f.email.value = 'ana@x.test'; f.password.value = `mala-${i}`; q('#authForm').requestSubmit(); await w(80);
+      }
+      T('fallos normales', q('#authError').textContent === 'Correo o contraseña incorrectos.', q('#authError').textContent);
+      f.email.value = 'ana@x.test'; f.password.value = 'password1'; q('#authForm').requestSubmit(); await w(120);
+      T('bloquea tras 5 fallos', q('#authError').textContent.includes('Demasiados intentos') && q('#authError').textContent.includes('segundos') && q('#authDialog').open, q('#authError').textContent);
+      T('el registro no se bloquea', (q('[data-auth-mode=signup]').click(), q('#authError').textContent === ''));
+      q('[data-for="signup reset"]').click();
+      const s = FP.storeGet('loginFails', null); s.until = Date.now() - 1; FP.storeSet('loginFails', s);
+      f.email.value = 'ana@x.test'; f.password.value = 'password1'; q('#authForm').requestSubmit(); await w(300);
+      T('pasado el plazo entra', !q('#authDialog').open && FP.storeGet('loginFails', null) === null);
     },
     async monitor() {
       await w(900);

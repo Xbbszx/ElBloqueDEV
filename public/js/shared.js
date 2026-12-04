@@ -105,18 +105,18 @@ window.FP = (() => {
     throw new Error('exceeded');
   }
 
-  // Traduce el motivo real del fallo; si es desconocido, lo enseña tal cual para poder diagnosticarlo.
+  // Traduce el motivo del fallo; si es desconocido, el detalle va al equipo y aquí sale un aviso genérico.
   function uploadErrorText(e) {
     const m = (e && e.message) || String(e);
     if (/^(Solo se admiten|Los GIF|Esa imagen|Las fotos HEIC)/.test(m)) return m;
     if (m === 'INVALID_IMAGE') return 'No se ha podido leer esa imagen. Prueba con otra en JPG o PNG.';
     if (m === 'AUTH_REQUIRED' || /jwt|token|not authenticated/i.test(m)) return 'Tu sesión ha caducado. Sal y vuelve a entrar.';
-    if (/bucket/i.test(m)) return 'Falta el almacenamiento de imágenes en Supabase: revisa que 004_mejoras.sql se ejecutó entero.';
     if (/row-level security|violates|unauthorized/i.test(m)) return 'El servidor ha rechazado la imagen: has subido muchas en la última hora o tu cuenta no puede subir.';
     if (/exceeded|too large|payload|size/i.test(m)) return 'La imagen sigue pesando demasiado incluso reducida.';
     if (/mime|content.type/i.test(m)) return 'Ese formato de imagen no está permitido.';
     if (/failed to fetch|network|load failed/i.test(m)) return 'No hay conexión con el servidor de imágenes.';
-    return `No se ha podido subir la imagen (${m.slice(0, 120)}).`;
+    window.FPMonitor?.server(`Subida de imagen: ${m}`, e?.stack);
+    return 'No se ha podido subir la imagen. Inténtalo de nuevo en un momento.';
   }
 
   async function upload(file) {

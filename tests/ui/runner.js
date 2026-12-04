@@ -69,6 +69,7 @@ const STEPS = [
   { name: 'profileBlock', url: 'perfil.html?u=Pepe', setup: () => { ana(); sessionStorage.removeItem('mock.blocks'); } },
   { name: 'profileBlockAnon', url: 'perfil.html?u=Pepe', setup: anon },
   { name: 'mobile', url: 'perfil.html?u=Pepe', width: 360, setup: ana },
+  { name: 'loginLock', url: 'index.html', setup: anon },
   { name: 'monitor', url: 'index.html', setup: () => { anon(); sessionStorage.removeItem('mock.views'); sessionStorage.removeItem('mock.errors'); } },
   { name: 'monitor', url: `index.html?hilo=${T1}` },
   { name: 'monitor', url: 'tendencias.html' },

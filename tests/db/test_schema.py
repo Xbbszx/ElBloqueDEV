@@ -840,6 +840,20 @@ ok("periodo acotado", len(M2.q("select public.admin_traffic(5000)")[0][0]["days"
 ok("user no ve visitas", A.err("select public.admin_traffic()") == "FORBIDDEN")
 ok("anon no ve visitas", "permission denied" in (anon.err("select public.admin_traffic()") or ""))
 
+# Limpieza y auditoría de seguridad
+ok("bio antigua existía", db.execute("select count(*) from pg_proc where proname = 'set_my_bio'").fetchone()[0] == 1)
+db.execute((SUPA / "013_limpieza.sql").read_text(encoding="utf-8"))
+ok("bio sin filtro eliminada", "does not exist" in (A.err("select public.set_my_bio('x')") or ""))
+AUD = (SUPA / "auditoria.sql").read_text(encoding="utf-8")
+found = db.execute(AUD).fetchall()
+ok("auditoría limpia", found == [], found)
+db.execute("create table public.olvidada (x int)")
+db.execute("create function public.puerta() returns int language sql security definer as 'select 1'")
+found = db.execute(AUD).fetchall()
+ok("auditoría detecta fallos", {r[1] for r in found} >= {"olvidada", "puerta"} and any("RLS" in r[0] for r in found) and any("search_path" in r[0] for r in found), found)
+db.execute("drop table public.olvidada; drop function public.puerta()")
+ok("auditoría limpia otra vez", db.execute(AUD).fetchall() == [])
+
 # Borrado de cuenta
 A.q("select public.delete_my_post('thread',%s)", (t1,))
 ok("borrar propio limpia texto", db.execute("select title, hidden from public.threads where id=%s", (t1,)).fetchone() == ("[eliminado]", True))

@@ -2,6 +2,9 @@
 // Sin cookies ni almacenamiento: no se envía quién eres, ni tu IP, ni nada que te identifique.
 (() => {
   'use strict';
+  // Para fallos del servidor que la web no sabe traducir: el usuario ve un mensaje genérico
+  // y el detalle llega al equipo en la pestaña «Fallos» del panel.
+  window.FPMonitor = { server() {} };
   if (!window.API || !API.configured) return;
 
   /* ---------- Fallos ---------- */
@@ -38,6 +41,8 @@
     sent.add(msg);
     API.logClientError({ message: msg, source: clean(source, 200), stack: clean(stack, 1200), page: page(), browser: browser() }).catch(() => {});
   }
+
+  window.FPMonitor.server = (message, stack) => report(`Servidor · ${message || 'sin mensaje'}`, '', stack);
 
   window.addEventListener('error', (e) => {
     if (!e.message && !e.error) return; // una imagen o un script que no ha cargado
